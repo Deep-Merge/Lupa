@@ -1,0 +1,73 @@
+import { Injectable } from '@nestjs/common';
+import { InjectDrizzle } from '@nestjs/drizzle';
+import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
+import { z } from 'zod';
+import {
+  balance, credits, instalmentState, seesMoney, type Currency, type Day, type Ledger,
+} from '@lupa/core';
+import { expenses, instalments, payments, projectMembers, projects } from '../db/schema.js';
+import type { AuthUser, Db } from './common.js';
+
+/* Shared request shapes */
+export const Money = z.string().trim().regex(/^\d{1,16}(\.\d{1,2})?$/, 'money');
+export const MoneyOpt = Money.optional().default('0');
+export const DayStr = z.string().regex(/^\d{4}-\d{2}-\d{2}$/, 'date');
+export const Uuid = z.uuid();
+export const Cur = z.enum(['COP', 'USD']);
+
+export interface Scope {
+  currency?: Currency;
+  clientId?: string;
+  projectIds?: string[];
+}
+
+/** Loads the rows the money rules need, as plain values the core understands. */
+@Injectable()
+export class LedgerService {
+  constructor(@InjectDrizzle() private readonly db: Db) {}
+
+  /** Project ids the user may see: everything, or only the projects a collaborator belongs to. */
+  async visibleProjectIds(user: AuthUser): Promise<string[] | null> {
+    if (seesMoney(user.role)) return null;
+    const rows = await this.db.select({ id: projectMembers.projectId }).from(projectMembers).where(eq(projectMembers.userId, user.id));
+    const lead = await this.db.select({ id: projects.id }).from(projects).where(eq(projects.leadId, user.id));
+    return [...new Set([...rows, ...lead].map((r) => r.id))];
+  }
+
+  async load(scope: Scope = {}) {
+    const conds: SQL[] = [];
+    if (scope.currency) conds.push(eq(projects.currency, scope.currency));
+    if (scope.clientId) conds.push(eq(projects.clientId, scope.clientId));
+    if (scope.projectIds) conds.push(scope.projectIds.length ? inArray(projects.id, scope.projectIds) : sql`false`);
+    const projectRows = await this.db.select().from(projects).where(conds.length ? and(...conds) : undefined);
+    const ids = projectRows.map((p) => p.id);
+    if (!ids.length) return { projects: projectRows, instalments: [] as (typeof instalments.$inferSelect)[], payments: [] as (typeof payments.$inferSelect)[], expenses: [] as (typeof expenses.$inferSelect)[], projectRows };
+    const [ins, pays, exps] = await Promise.all([
+      this.db.select().from(instalments).where(inArray(instalments.projectId, ids)),
+      this.db.select().from(payments).where(inArray(payments.projectId, ids)),
+      this.db.select().from(expenses).where(inArray(expenses.projectId, ids)),
+    ]);
+    return { projects: projectRows, instalments: ins, payments: pays, expenses: exps, projectRows };
+  }
+}
+
+/** Instalment row plus its computed state, credits and balance at a cut-off date. */
+export function withState<T extends Ledger['instalments'][number]>(i: T, pays: Ledger['payments'], cutoff: Day) {
+  return {
+    ...i,
+    state: instalmentState(i, pays, cutoff),
+    settled: credits(i, pays, cutoff).toFixed(2),
+    balance: balance(i, pays, cutoff).toFixed(2),
+  };
+}
+
+/** Removes every money field for roles that must not see amounts. */
+export function hideMoney<T extends Record<string, unknown>>(row: T, user: AuthUser): T {
+  if (seesMoney(user.role)) return row;
+  const out: Record<string, unknown> = {};
+  for (const [k, v] of Object.entries(row)) {
+    if (/amount|budget|balance|settled|withholding|received|receivable|overdue|cost|cash|billed|contracted|applied|paid|collected|metrics/i.test(k)) continue;
+    out[k] = v;
+  }
+  return out as T;
+}

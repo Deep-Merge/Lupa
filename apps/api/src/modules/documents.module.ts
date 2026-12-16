@@ -1,0 +1,129 @@
+import {
+  Body, Controller, Get, HttpCode, Module, Param, Post, Res, StreamableFile, UploadedFile, UseInterceptors, Delete, Patch,
+} from '@nestjs/common';
+import { FileInterceptor } from '@nestjs/platform-express';
+import { ConfigService } from '@nestjs/config';
+import { InjectDrizzle } from '@nestjs/drizzle';
+import { CurrentUser } from '@nestjs/authentication';
+import { and, eq } from 'drizzle-orm';
+import { z } from 'zod';
+import { randomUUID } from 'node:crypto';
+import { createReadStream } from 'node:fs';
+import { mkdir, writeFile } from 'node:fs/promises';
+import path from 'node:path';
+import { documentVersions, documents } from '../db/schema.js';
+import { Area, AuditService, type AuthUser, type Db, fail, notFound } from '../common/common.js';
+import { DayStr, LedgerService } from '../common/ledger.js';
+
+const ALLOWED = new Set([
+  'application/pdf', 'image/png', 'image/jpeg', 'image/webp',
+  'application/vnd.openxmlformats-officedocument.wordprocessingml.document', 'application/msword',
+  'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet', 'application/vnd.ms-excel',
+  'text/csv', 'application/zip',
+]);
+const MAX = 25 * 1024 * 1024;
+
+const DocIn = z.object({
+  projectId: z.uuid(),
+  kind: z.enum(['CONTRACT', 'BILL_SUPPORT', 'MINUTES', 'BILL', 'RECEIPT', 'REPORT', 'OTHER']),
+  name: z.string().trim().min(2).max(200),
+  required: z.boolean().optional(),
+  dueDate: DayStr.nullish(),
+});
+
+interface UploadedFileLike { originalname: string; mimetype: string; size: number; buffer: Buffer }
+
+@Area('documents')
+@Controller('documents')
+export class DocumentsController {
+  private readonly dir: string;
+  constructor(
+    @InjectDrizzle() private readonly db: Db,
+    private readonly ledger: LedgerService,
+    private readonly audit: AuditService,
+    config: ConfigService,
+  ) {
+    this.dir = path.resolve(process.cwd(), config.get<string>('UPLOAD_DIR') ?? '../../.data/uploads');
+  }
+
+  private async assertProject(u: AuthUser, projectId: string) {
+    const visible = await this.ledger.visibleProjectIds(u);
+    if (visible && !visible.includes(projectId)) throw notFound();
+  }
+
+  /** A document slot: an expected file (marked missing until uploaded) or one being uploaded now. */
+  @Post()
+  async create(@CurrentUser() u: AuthUser, @Body({ schema: DocIn }) b: z.infer<typeof DocIn>) {
+    await this.assertProject(u, b.projectId);
+    const [d] = await this.db.insert(documents).values(b).returning();
+    await this.audit.log(u, 'create', 'document', d.id, d.name);
+    return d;
+  }
+
+  @Patch(':id')
+  async edit(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body({ schema: DocIn.omit({ projectId: true }).partial() }) b: Partial<z.infer<typeof DocIn>>) {
+    const [cur] = await this.db.select().from(documents).where(eq(documents.id, id));
+    if (!cur) throw notFound();
+    await this.assertProject(u, cur.projectId);
+    const [d] = await this.db.update(documents).set(b).where(eq(documents.id, id)).returning();
+    await this.audit.log(u, 'update', 'document', id, d.name, b);
+    return d;
+  }
+
+  @Delete(':id')
+  @HttpCode(204)
+  async remove(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    const [cur] = await this.db.select().from(documents).where(eq(documents.id, id));
+    if (!cur) throw notFound();
+    await this.assertProject(u, cur.projectId);
+    if (cur.currentVersion > 0) fail('documentHasFiles');
+    await this.db.delete(documents).where(eq(documents.id, id));
+    await this.audit.log(u, 'delete', 'document', id, cur.name);
+  }
+
+  /** Uploads a new version. Earlier versions stay available. */
+  @Post(':id/versions')
+  @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX } }))
+  async upload(@CurrentUser() u: AuthUser, @Param('id') id: string, @UploadedFile() file?: UploadedFileLike) {
+    if (!file) fail('fileRequired');
+    if (!ALLOWED.has(file!.mimetype)) fail('fileType');
+    const [d] = await this.db.select().from(documents).where(eq(documents.id, id));
+    if (!d) throw notFound();
+    await this.assertProject(u, d.projectId);
+    const key = `${d.projectId}/${randomUUID()}`;
+    const full = path.join(this.dir, key);
+    await mkdir(path.dirname(full), { recursive: true });
+    await writeFile(full, file!.buffer);
+    const version = d.currentVersion + 1;
+    const out = await this.db.transaction(async (tx) => {
+      const [v] = await tx.insert(documentVersions).values({
+        documentId: id, version, fileName: file!.originalname.slice(0, 200), mime: file!.mimetype, size: file!.size, storageKey: key, uploadedBy: u.id,
+      }).returning();
+      await tx.update(documents).set({ currentVersion: version }).where(eq(documents.id, id));
+      return v;
+    });
+    await this.audit.log(u, 'upload', 'document', id, `${d.name} v${version}`);
+    return out;
+  }
+
+  @Get(':id/versions/:version')
+  async download(
+    @CurrentUser() u: AuthUser,
+    @Param('id') id: string,
+    @Param('version') version: string,
+    @Res({ passthrough: true }) res: { setHeader(k: string, v: string): void },
+  ) {
+    const [d] = await this.db.select().from(documents).where(eq(documents.id, id));
+    if (!d) throw notFound();
+    await this.assertProject(u, d.projectId);
+    const [v] = await this.db.select().from(documentVersions).where(and(eq(documentVersions.documentId, id), eq(documentVersions.version, Number(version))));
+    if (!v) throw notFound();
+    res.setHeader('Content-Type', v.mime);
+    res.setHeader('Content-Disposition', `inline; filename*=UTF-8''${encodeURIComponent(v.fileName)}`);
+    res.setHeader('X-Content-Type-Options', 'nosniff');
+    return new StreamableFile(createReadStream(path.join(this.dir, v.storageKey)));
+  }
+}
+
+@Module({ controllers: [DocumentsController] })
+export class DocumentsModule {}

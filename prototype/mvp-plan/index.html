@@ -1,0 +1,430 @@
+<!DOCTYPE html>
+<html lang="es">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Lupa MVP plan</title>
+<meta name="claude:search" content="Implementation plan for the MVP of Lupa, a web platform for project finance: contracts, payment plans, collection invoices, received payments, team costs, receivables and documents. A premium editorial page with a full-bleed city hero photo, a money-flow diagram, eleven module cards, money rules, the technical stack and the delivery checklist. Switches between Spanish and English. Similar to a product proposal or technical scope document.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Instrument+Serif:ital@0;1&family=Inter:wght@400;500;600;700&display=swap" rel="stylesheet">
+<style>
+:root{color-scheme:light dark;
+--bg:light-dark(#fbfaf7,#0a1514);--ink:light-dark(#0f201f,#e8efed);--mut:light-dark(#566664,#9db0ad);
+--card:light-dark(#ffffff,#0f2120);--line:light-dark(#e6e2da,#1d3230);--soft:light-dark(#f2efe8,#0d1c1b);
+--teal:light-dark(#087b78,#4cc2bb);--berry:light-dark(#a42b50,#ec85a4);
+--deep:#06302f;--deep2:#041f1e;--mint:#cfeee8;--pale:#e9f5f2}
+:root[data-theme=light]{color-scheme:light}:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+html{scroll-behavior:smooth;scroll-padding-top:72px}
+body{margin:0;background:var(--bg);color:var(--ink);font:16.5px/1.6 Inter,system-ui,sans-serif;overflow-x:clip;-webkit-font-smoothing:antialiased}
+img{max-width:100%;display:block}
+h1,h2,h3{font-family:"Instrument Serif",Georgia,serif;font-weight:400;line-height:1.05;margin:0;letter-spacing:-.01em}
+h1{font-size:clamp(40px,6.2vw,76px)}
+h2{font-size:clamp(34px,4.4vw,52px);max-width:18ch}
+h3{font-size:26px}
+p{margin:0}
+a{color:inherit}
+.wrap{max-width:1240px;margin-inline:auto}
+.band{padding-block:clamp(56px,7vw,112px);padding-left:max(5vw,16px,env(safe-area-inset-left,0px));padding-right:max(5vw,16px,env(safe-area-inset-right,0px))}
+.lead{font-size:clamp(17px,1.5vw,19px);color:var(--mut);max-width:62ch;margin-top:18px}
+:root:not([lang=en]) .en,:root[lang=en] .es{display:none!important}
+
+/* top bar */
+.top{position:absolute;inset:0 0 auto;z-index:5;display:flex;align-items:center;justify-content:space-between;gap:16px;padding:18px max(5vw,16px);color:#fff}
+.brand{display:flex;align-items:center;gap:10px;font-weight:600;letter-spacing:.01em}
+.brand svg{width:30px;height:30px}
+.lang{display:flex;background:rgba(255,255,255,.1);border:1px solid rgba(255,255,255,.22);border-radius:99px;padding:3px;backdrop-filter:blur(10px)}
+.lang button{all:unset;cursor:pointer;min-width:44px;min-height:38px;display:grid;place-items:center;border-radius:99px;font-size:14px;font-weight:600;color:#ffffffcc}
+.lang button[aria-pressed=true]{background:#fff;color:var(--deep)}
+.lang button:focus-visible,.nav a:focus-visible{outline:2px solid var(--berry);outline-offset:2px}
+
+/* hero */
+.hero{position:relative;min-height:min(100svh,920px);color:#fff;background:var(--deep2);display:grid;align-items:end;overflow:hidden;isolation:isolate}
+.hero>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;object-position:50% 40%;z-index:-2;animation:drift 28s ease-in-out infinite alternate}
+.hero::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(100deg,rgba(4,31,30,.96) 0%,rgba(6,48,47,.86) 38%,rgba(6,48,47,.35) 68%,rgba(6,48,47,.15) 100%),linear-gradient(0deg,rgba(4,31,30,.95) 0%,rgba(4,31,30,0) 45%)}
+.hero::after{content:"";position:absolute;inset:0;z-index:-1;opacity:.09;pointer-events:none;background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='2'/%3E%3C/filter%3E%3Crect width='160' height='160' filter='url(%23n)'/%3E%3C/svg%3E")}
+@keyframes drift{from{transform:scale(1.04)}to{transform:scale(1.12) translate(-1.5%,-1%)}}
+.hero .in{width:100%;display:grid;grid-template-columns:minmax(0,1.15fr) minmax(0,.85fr);gap:clamp(28px,5vw,72px);align-items:end;padding-top:120px}
+.kicker{display:inline-flex;align-items:center;gap:10px;font-size:14px;color:var(--mint);margin-bottom:22px}
+.kicker i{width:8px;height:8px;border-radius:50%;background:#ec85a4;box-shadow:0 0 0 5px rgba(236,133,164,.2)}
+.hero h1 em{font-style:italic;color:var(--mint)}
+.hero .lead{color:#d5e6e2}
+.figs{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));margin-top:40px;border-top:1px solid rgba(255,255,255,.2)}
+.figs div{padding:18px 14px 0 0}
+.figs b{display:block;font-family:"Instrument Serif",serif;font-weight:400;font-size:clamp(34px,4vw,48px);line-height:1}
+.figs span{font-size:14px;color:#bcd3ce}
+
+/* glass dashboard mock */
+.glass{background:linear-gradient(160deg,rgba(255,255,255,.16),rgba(255,255,255,.05));border:1px solid rgba(255,255,255,.24);border-radius:22px;padding:22px;backdrop-filter:blur(18px) saturate(1.2);-webkit-backdrop-filter:blur(18px) saturate(1.2);box-shadow:0 40px 80px -30px rgba(0,0,0,.6),inset 0 1px 0 rgba(255,255,255,.25)}
+.gh{display:flex;justify-content:space-between;align-items:center;font-size:14px;color:#cfe3df}
+.pill{font-size:13px;padding:4px 10px;border-radius:99px;background:rgba(255,255,255,.14)}
+.big{font-family:"Instrument Serif",serif;font-size:clamp(40px,4.4vw,54px);line-height:1;margin:14px 0 4px}
+.big small{font-size:.45em;color:#cfe3df;margin-left:6px}
+.split{display:flex;height:10px;border-radius:99px;overflow:hidden;margin:16px 0 8px;background:rgba(255,255,255,.12)}
+.split i{display:block;height:100%}
+.keys{display:flex;flex-wrap:wrap;gap:6px 16px;font-size:13px;color:#cfe3df}
+.keys>span::before{content:"";display:inline-block;width:8px;height:8px;border-radius:2px;margin-right:6px;background:var(--c)}
+.chart{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;align-items:end;height:120px;margin-top:22px;padding-top:8px;border-top:1px solid rgba(255,255,255,.14)}
+.chart div{display:flex;gap:3px;align-items:end;height:100%}
+.chart i{flex:1;border-radius:4px 4px 0 0;min-height:3px}
+.months{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));gap:10px;font-size:13px;color:#a9c4be;text-align:center;margin-top:6px}
+.note{font-size:13px;color:#a9c4be;margin-top:14px}
+
+/* section nav */
+.nav{position:sticky;top:0;z-index:4;background:color-mix(in srgb,var(--bg) 86%,transparent);backdrop-filter:blur(14px);-webkit-backdrop-filter:blur(14px);border-bottom:1px solid var(--line)}
+.nav .scroll{display:flex;gap:4px;max-width:1240px;margin-inline:auto;padding:8px max(5vw,16px);overflow-x:auto;scrollbar-width:none}
+.nav a{flex:none;text-decoration:none;font-size:14px;font-weight:500;color:var(--mut);padding:10px 14px;border-radius:99px;min-height:44px;display:flex;align-items:center}
+.nav a:hover{color:var(--ink);background:var(--soft)}
+
+/* summary */
+.sum{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,5vw,80px);align-items:start}
+.cmp{display:grid;gap:14px}
+.cmp>div{border-radius:18px;padding:22px 24px;border:1px solid var(--line);background:var(--card)}
+.cmp>div.now{background:var(--deep);color:#fff;border-color:var(--deep);box-shadow:0 30px 60px -36px rgba(6,48,47,.7)}
+.cmp h3{font-size:24px;margin-bottom:10px}
+.cmp ul{margin:0;padding:0;list-style:none;display:grid;gap:6px;font-size:15.5px}
+.cmp li{display:flex;gap:10px}
+.cmp li::before{content:"";flex:none;width:6px;height:6px;border-radius:50%;margin-top:.65em;background:var(--mut)}
+.cmp .now li::before{background:#ec85a4}
+.cmp .tag{font-size:13px;color:var(--mut);margin-bottom:6px}
+.cmp .now .tag{color:var(--mint)}
+
+/* flow */
+.flow-b{background:var(--soft)}
+.steps{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));margin-top:44px;counter-reset:s;position:relative}
+.steps::before{content:"";position:absolute;left:22px;right:calc(100%/12);top:21px;height:2px;background:linear-gradient(90deg,var(--teal),var(--berry))}
+.st{position:relative;padding-right:14px}
+.st .dot{width:44px;height:44px;border-radius:50%;display:grid;place-items:center;background:var(--bg);border:2px solid var(--teal);color:var(--teal);position:relative}
+.st:last-child .dot{background:var(--berry);border-color:var(--berry);color:#fff}
+.st .dot svg{width:20px;height:20px}
+.st b{display:block;margin-top:16px;font-size:16px}
+.st>span{display:block;font-size:14px;color:var(--mut);margin-top:4px}
+.ex{margin-top:48px;background:var(--card);border:1px solid var(--line);border-radius:20px;padding:clamp(20px,3vw,32px);display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.4fr);gap:clamp(20px,4vw,56px);align-items:center}
+.ex h3{font-size:30px}
+.ex p{color:var(--mut);margin-top:8px;font-size:15.5px}
+.bar{display:flex;height:56px;border-radius:12px;overflow:hidden}
+.bar div{display:flex;align-items:center;padding:0 14px;color:#fff;font-size:14px;font-weight:600;white-space:nowrap}
+.bar .r{background:var(--teal);flex:96}
+.bar .t{background:repeating-linear-gradient(135deg,var(--berry) 0 6px,color-mix(in srgb,var(--berry) 78%,#000) 6px 12px);flex:4;padding:0}
+.legend{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:12px;margin-top:16px}
+.legend b{display:block;font-size:20px;font-variant-numeric:tabular-nums}
+.legend div>span{font-size:13.5px;color:var(--mut)}
+.legend .t b{color:var(--berry)}
+.small{font-size:13px;color:var(--mut);margin-top:14px}
+
+/* modules */
+.mods-h{display:flex;justify-content:space-between;align-items:end;gap:24px;flex-wrap:wrap}
+.grp{margin-top:56px}
+.grp>header{display:flex;align-items:baseline;gap:14px;padding-bottom:14px;border-bottom:1px solid var(--line);margin-bottom:22px}
+.grp>header h3{font-size:30px}
+.grp>header>span{color:var(--mut);font-size:15px}
+.cards{display:grid;grid-template-columns:repeat(auto-fit,minmax(min(100%,270px),1fr));gap:16px}
+.card{background:var(--card);border:1px solid var(--line);border-radius:20px;padding:24px;display:flex;flex-direction:column;gap:14px;transition:transform .35s cubic-bezier(.2,.7,.2,1),box-shadow .35s}
+.card:hover{transform:translateY(-4px);box-shadow:0 26px 50px -30px rgba(6,48,47,.45)}
+.ic{width:46px;height:46px;border-radius:14px;display:grid;place-items:center;background:color-mix(in srgb,var(--teal) 12%,transparent);color:var(--teal)}
+.ic svg{width:22px;height:22px}
+.card h4{margin:0;font-size:18px;font-weight:600;line-height:1.3}
+.card ul{margin:0;padding:0;list-style:none;display:grid;gap:8px;font-size:15px;color:var(--mut)}
+.card li{display:flex;gap:10px}
+.card li::before{content:"";flex:none;width:14px;height:14px;margin-top:.3em;background:var(--teal);-webkit-mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3 3 7-7' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat;mask:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Cpath d='M3 8.5l3 3 7-7' fill='none' stroke='black' stroke-width='2' stroke-linecap='round' stroke-linejoin='round'/%3E%3C/svg%3E") center/contain no-repeat}
+.card.feat{background:var(--deep);border-color:var(--deep);color:#fff}
+.card.feat .ic{background:rgba(255,255,255,.12);color:var(--mint)}
+.card.feat ul{color:#cfe3df}.card.feat li::before{background:#ec85a4}
+
+/* photo band */
+.photo{position:relative;color:#fff;background:var(--deep2);overflow:hidden;isolation:isolate}
+.photo>img{position:absolute;inset:0;width:100%;height:100%;object-fit:cover;z-index:-2}
+.photo::before{content:"";position:absolute;inset:0;z-index:-1;background:linear-gradient(90deg,rgba(4,31,30,.95),rgba(4,31,30,.75) 55%,rgba(4,31,30,.55))}
+.photo .lead{color:#cfe3df}
+.rules{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:1px;margin-top:48px;background:rgba(255,255,255,.14);border:1px solid rgba(255,255,255,.14);border-radius:20px;overflow:hidden}
+.rules div{background:rgba(4,31,30,.72);backdrop-filter:blur(6px);padding:26px 22px;display:flex;flex-direction:column;gap:12px}
+.rules svg{width:26px;height:26px;color:#ec85a4}
+.rules b{font-size:17px;line-height:1.35}
+.rules div>span{font-size:14.5px;color:#bcd3ce}
+
+/* tech */
+.tech{display:grid;grid-template-columns:minmax(0,.8fr) minmax(0,1.2fr);gap:clamp(28px,5vw,72px);align-items:stretch}
+.tech figure{margin:0;border-radius:24px;overflow:hidden;position:relative;min-height:320px}
+.tech figure img{width:100%;height:100%;object-fit:cover;position:absolute;inset:0}
+.tech figure figcaption{position:absolute;left:18px;right:18px;bottom:18px;background:rgba(6,48,47,.78);backdrop-filter:blur(10px);color:#fff;border-radius:16px;padding:16px 18px;font-size:15px}
+.layers{display:grid;gap:10px;margin-top:32px}
+.ly{display:grid;grid-template-columns:minmax(0,9em) minmax(0,12em) minmax(0,1fr);gap:16px;align-items:center;padding:16px 20px;border-radius:14px;background:var(--card);border:1px solid var(--line)}
+.ly b{font-size:15.5px}
+.ly code{font:600 14px/1.3 Inter,sans-serif;color:var(--teal)}
+.ly>span{font-size:14.5px;color:var(--mut)}
+
+/* delivery */
+.del-b{background:var(--soft)}
+.del{display:grid;grid-template-columns:minmax(0,1.25fr) minmax(0,.75fr);gap:clamp(28px,5vw,72px);align-items:start}
+.checks{list-style:none;margin:32px 0 0;padding:0;display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:12px}
+.checks li{display:flex;gap:14px;align-items:flex-start;background:var(--card);border:1px solid var(--line);border-radius:16px;padding:16px 18px;font-size:15.5px;line-height:1.45}
+.checks svg{flex:none;width:22px;height:22px;color:var(--teal);margin-top:1px}
+.stairs{border-radius:24px;overflow:hidden;position:relative;aspect-ratio:3/4;position:sticky;top:90px}
+.stairs img{width:100%;height:100%;object-fit:cover}
+.stairs div{position:absolute;inset:auto 0 0;padding:28px 24px;background:linear-gradient(0deg,rgba(6,48,47,.92),rgba(6,48,47,0));color:#fff}
+.stairs h3{font-size:30px}
+.stairs p{font-size:15px;color:#d5e6e2;margin-top:8px}
+
+/* after */
+.after{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr);gap:clamp(28px,5vw,72px);margin-top:44px}
+.after h3{font-size:30px;margin-bottom:18px}
+.chips{display:flex;flex-wrap:wrap;gap:8px}
+.chips span{border:1px solid rgba(255,255,255,.24);background:rgba(255,255,255,.07);border-radius:99px;padding:8px 14px;font-size:14.5px}
+.out{list-style:none;padding:0;margin:0;display:grid;gap:10px}
+.out li{display:flex;gap:12px;font-size:15.5px;color:#d5e6e2}
+.out li::before{content:"—";color:#ec85a4}
+.foot{display:flex;justify-content:space-between;gap:16px;flex-wrap:wrap;margin-top:72px;padding-top:24px;border-top:1px solid rgba(255,255,255,.16);font-size:14px;color:#a9c4be}
+
+@media(max-width:980px){
+.hero .in,.sum,.tech,.del,.after,.ex{grid-template-columns:minmax(0,1fr)}
+.rules{grid-template-columns:repeat(2,minmax(0,1fr))}
+.rules div:last-child{grid-column:1/-1}
+.steps{grid-template-columns:repeat(3,minmax(0,1fr));row-gap:32px}
+.steps::before{display:none}
+.stairs{position:relative;top:0;aspect-ratio:16/10}
+}
+@media(max-width:600px){
+.figs{grid-template-columns:repeat(2,minmax(0,1fr))}
+.rules,.checks{grid-template-columns:minmax(0,1fr)}
+.steps{grid-template-columns:repeat(2,minmax(0,1fr))}
+.ly{grid-template-columns:minmax(0,1fr);gap:4px}
+.legend b{font-size:17px}
+.bar div{font-size:13px}
+}
+@media(prefers-reduced-motion:reduce){*{animation:none!important;transition:none!important;scroll-behavior:auto!important}}
+</style>
+</head>
+<body>
+
+<header class="hero" id="inicio">
+  <img src="img/hero-bogota.jpg" alt="Vista aérea de Bogotá con los cerros orientales al fondo">
+  <div class="top">
+    <div class="brand"><svg viewBox="0 0 32 32" fill="none" stroke="currentColor" stroke-width="2.2"><circle cx="14" cy="14" r="8.5"/><path d="M20.5 20.5l7 7" stroke-linecap="round"/><path d="M10 15.5l3 3 5-6" stroke="#ec85a4" stroke-linecap="round" stroke-linejoin="round"/></svg>Lupa</div>
+    <div class="lang" role="group" aria-label="Idioma / Language"><button id="l-es" aria-pressed="true">ES</button><button id="l-en" aria-pressed="false">EN</button></div>
+  </div>
+  <div class="band wrap in">
+    <div>
+      <p class="kicker"><i></i><span class="es">Plan de implementación · MVP</span><span class="en">Implementation plan · MVP</span></p>
+      <h1><span class="es">Todo el dinero de sus proyectos, <em>en un solo lugar.</em></span><span class="en">All the money in your projects, <em>in one place.</em></span></h1>
+      <p class="lead"><span class="es">El MVP de Lupa reemplaza la demo del navegador por un sistema real: servidor, base de datos, inicio de sesión seguro y archivos privados. Controla contratos, cobros, pagos, costos y documentos de cada proyecto desde el primer día, con diseño premium.</span><span class="en">The Lupa MVP replaces the browser demo with a real system: server, database, secure sign-in and private files. It controls contracts, collections, payments, costs and documents for every project from day one, with a premium design.</span></p>
+      <div class="figs">
+        <div><b>11</b><span class="es">módulos</span><span class="en">modules</span></div>
+        <div><b>3</b><span class="es">roles de acceso</span><span class="en">access roles</span></div>
+        <div><b>2</b><span class="es">monedas, nunca mezcladas</span><span class="en">currencies, never mixed</span></div>
+        <div><b>5</b><span class="es">proyectos cargados</span><span class="en">projects loaded</span></div>
+      </div>
+    </div>
+    <aside class="glass" aria-label="Vista previa del panel">
+      <div class="gh"><span class="es">Saldo por cobrar</span><span class="en">Balance to collect</span><span class="pill">COP</span></div>
+      <p class="big">$ 70,0 <small>M</small></p>
+      <div class="split"><i style="flex:18;background:#ec85a4"></i><i style="flex:32;background:#4cc2bb"></i><i style="flex:20;background:#cfeee8"></i></div>
+      <div class="keys"><span style="--c:#ec85a4"><span class="es">Vencido</span><span class="en">Overdue</span> 18</span><span style="--c:#4cc2bb"><span class="es">Al día</span><span class="en">Current</span> 32</span><span style="--c:#cfeee8"><span class="es">Por facturar</span><span class="en">To bill</span> 20</span></div>
+      <div class="chart" id="chart"></div>
+      <div class="months" id="months"></div>
+      <p class="note"><span class="es">Entradas y salidas, millones de pesos · cifras de ejemplo</span><span class="en">Money in and out, millions of pesos · sample figures</span></p>
+    </aside>
+  </div>
+</header>
+
+<nav class="nav" aria-label="Secciones"><div class="scroll">
+  <a href="#resumen"><span class="es">Resumen</span><span class="en">Summary</span></a>
+  <a href="#recorrido"><span class="es">Recorrido del dinero</span><span class="en">Money flow</span></a>
+  <a href="#modulos"><span class="es">Módulos</span><span class="en">Modules</span></a>
+  <a href="#reglas"><span class="es">Reglas de dinero</span><span class="en">Money rules</span></a>
+  <a href="#tecnologia"><span class="es">Tecnología</span><span class="en">Technology</span></a>
+  <a href="#entrega"><span class="es">Entrega</span><span class="en">Delivery</span></a>
+  <a href="#despues"><span class="es">Después del MVP</span><span class="en">After the MVP</span></a>
+</div></nav>
+
+<main>
+<section class="band" id="resumen"><div class="wrap sum">
+  <div>
+    <h2><span class="es">De una demo en el navegador a un sistema que usa todo el equipo.</span><span class="en">From a browser demo to a system the whole team uses.</span></h2>
+    <p class="lead"><span class="es">Lupa se construye en dos etapas. El MVP es el corazón del dinero, ya con el diseño final. La Fase 1 agrega el resto de la demo sobre la misma base: órdenes de pago, operación, área comercial, portal del cliente y reportes avanzados.</span><span class="en">Lupa is built in two stages. The MVP is the money core, already with the final design. Phase 1 adds the rest of the demo on the same foundation: payment orders, operations, sales, the client portal and advanced reports.</span></p>
+  </div>
+  <div class="cmp">
+    <div><p class="tag"><span class="es">Hoy · demo actual</span><span class="en">Today · current demo</span></p><h3><span class="es">Datos en un solo navegador</span><span class="en">Data in one browser</span></h3>
+      <ul><li><span class="es">Sin usuarios ni contraseñas</span><span class="en">No users or passwords</span></li><li><span class="es">Archivos simulados</span><span class="en">Simulated files</span></li><li><span class="es">Si se borra el navegador, se pierde todo</span><span class="en">Clear the browser and everything is lost</span></li></ul></div>
+    <div class="now"><p class="tag"><span class="es">Con el MVP</span><span class="en">With the MVP</span></p><h3><span class="es">Un sistema real, seguro y compartido</span><span class="en">A real, secure, shared system</span></h3>
+      <ul><li><span class="es">Varios usuarios al mismo tiempo, con roles</span><span class="en">Several users at once, with roles</span></li><li><span class="es">Contratos, soportes y cuentas de cobro reales</span><span class="en">Real contracts, supporting files and collection invoices</span></li><li><span class="es">Copias diarias y registro de cada cambio</span><span class="en">Daily backups and a log of every change</span></li></ul></div>
+  </div>
+</div></section>
+
+<section class="band flow-b" id="recorrido"><div class="wrap">
+  <h2><span class="es">Cada peso se sigue desde el contrato hasta la caja.</span><span class="en">Every peso is tracked from contract to cash.</span></h2>
+  <p class="lead"><span class="es">El MVP sigue el mismo camino que hoy recorre un cobro en Colombia, con cuenta de cobro, soportes, radicado y retención en la fuente.</span><span class="en">The MVP follows the same path a collection takes in Colombia today: cuenta de cobro (collection invoice), supporting files, radicado (filing number) and retención (withholding tax).</span></p>
+  <div class="steps" id="steps"></div>
+  <div class="ex">
+    <div>
+      <h3><span class="es">Entrega 2 de PGN</span><span class="en">PGN delivery 2</span></h3>
+      <p><span class="es">La retención reduce lo que se debe, pero no entra a la caja. Lupa lo muestra por separado para que la cuota quede pagada y la caja cuadre.</span><span class="en">Withholding reduces what is owed but never reaches the bank. Lupa shows it separately, so the instalment is fully paid and cash still adds up.</span></p>
+    </div>
+    <div>
+      <div class="bar" role="img" aria-label="96% recibido, 4% retención"><div class="r"><span class="es">Recibido en banco · 96 %</span><span class="en">Received in bank · 96%</span></div><div class="t"></div></div>
+      <div class="legend">
+        <div><b>$ 14.000.000</b><span class="es">valor de la cuota</span><span class="en">instalment value</span></div>
+        <div><b>$ 13.440.000</b><span class="es">recibido en banco</span><span class="en">received in bank</span></div>
+        <div class="t"><b>$ 560.000</b><span class="es">retención 4 %</span><span class="en">withholding 4%</span></div>
+      </div>
+      <p class="small"><span class="es">Saldo de la cuota: $ 0 · Estado: pagada · cifras de ejemplo</span><span class="en">Instalment balance: $0 · Status: paid · sample figures</span></p>
+    </div>
+  </div>
+</div></section>
+
+<section class="band" id="modulos"><div class="wrap">
+  <div class="mods-h">
+    <h2><span class="es">Once módulos que trabajan juntos desde el primer día.</span><span class="en">Eleven modules working together from day one.</span></h2>
+    <p class="lead" style="max-width:44ch"><span class="es">Todo lo que se necesita para controlar el dinero de un proyecto, sin pantallas de relleno.</span><span class="en">Everything needed to control a project's money, with no filler screens.</span></p>
+  </div>
+  <div id="groups"></div>
+</div></section>
+
+<section class="band photo" id="reglas">
+  <img src="img/light.jpg" alt="">
+  <div class="wrap">
+    <h2><span class="es">Cinco reglas de dinero que el sistema nunca rompe.</span><span class="en">Five money rules the system never breaks.</span></h2>
+    <p class="lead"><span class="es">Se aplican en el servidor, no en la pantalla. Nadie puede saltárselas, ni por error.</span><span class="en">They are enforced on the server, not the screen. Nobody can skip them, not even by mistake.</span></p>
+    <div class="rules" id="rules"></div>
+  </div>
+</section>
+
+<section class="band" id="tecnologia"><div class="wrap tech">
+  <figure><img src="img/curve.jpg" alt="Arquitectura de concreto con una curva amplia"><figcaption><span class="es">La misma base sirve para el MVP y la Fase 1: la Fase 1 solo agrega módulos.</span><span class="en">The same foundation serves the MVP and Phase 1: Phase 1 only adds modules.</span></figcaption></figure>
+  <div>
+    <h2><span class="es">Una base técnica sólida, pensada para crecer.</span><span class="en">A solid technical base, built to grow.</span></h2>
+    <div class="layers" id="layers"></div>
+  </div>
+</div></section>
+
+<section class="band del-b" id="entrega"><div class="wrap del">
+  <div>
+    <h2><span class="es">Lo que usted recibe al cerrar el MVP.</span><span class="en">What you receive when the MVP closes.</span></h2>
+    <ul class="checks" id="checks"></ul>
+  </div>
+  <div class="stairs"><img src="img/stair.jpg" alt="Escalera de piedra entre muros claros, subiendo hacia el cielo"><div><h3><span class="es">Paso a paso, sin sorpresas.</span><span class="en">Step by step, no surprises.</span></h3><p><span class="es">Cada módulo se revisa primero en el entorno de pruebas y después se publica.</span><span class="en">Each module is reviewed first in the test environment, then published.</span></p></div></div>
+</div></section>
+
+<section class="band photo" id="despues">
+  <img src="img/night.jpg" alt="">
+  <div class="wrap">
+    <h2><span class="es">Después del MVP, la Fase 1 completa el negocio.</span><span class="en">After the MVP, Phase 1 completes the business.</span></h2>
+    <p class="lead"><span class="es">Desde la primera oportunidad comercial hasta el último pago, sobre la misma base y con el mismo diseño.</span><span class="en">From the first sales opportunity to the last payment, on the same foundation and with the same design.</span></p>
+    <div class="after">
+      <div><h3><span class="es">Llega en la Fase 1</span><span class="en">Coming in Phase 1</span></h3><div class="chips" id="phase1"></div></div>
+      <div><h3><span class="es">Fuera del alcance</span><span class="en">Out of scope</span></h3><ul class="out" id="outscope"></ul>
+        <p class="lead" style="font-size:15px"><span class="es">Lupa controla el dinero de los proyectos, pero no reemplaza al contador.</span><span class="en">Lupa controls project money but does not replace the accountant.</span></p></div>
+    </div>
+    <div class="foot"><span>Lupa · <span class="es">Plan técnico del MVP · 16 de diciembre de 2026</span><span class="en">MVP technical plan · December 16, 2026</span></span><span><span class="es">Fotos: Unsplash</span><span class="en">Photos: Unsplash</span></span></div>
+  </div>
+</section>
+</main>
+
+<script>
+{
+const I={
+ doc:'<path d="M7 3h7l5 5v13H7z"/><path d="M14 3v5h5M10 13h6M10 17h6"/>',
+ plan:'<rect x="3" y="5" width="18" height="16" rx="2"/><path d="M3 10h18M8 3v4M16 3v4"/>',
+ send:'<path d="M4 12l16-8-6 16-2.5-6.5z"/>',
+ stamp:'<path d="M9 3h6v6l3 3v3H6v-3l3-3z"/><path d="M5 20h14"/>',
+ bank:'<path d="M3 10l9-6 9 6M5 10v8M10 10v8M14 10v8M19 10v8M3 21h18"/>',
+ check:'<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.7 2.7L16 9.5"/>',
+ spark:'<path d="M12 3v4M12 17v4M3 12h4M17 12h4M6 6l2.5 2.5M15.5 15.5L18 18M6 18l2.5-2.5M15.5 8.5L18 6"/>',
+ lock:'<rect x="5" y="10" width="14" height="11" rx="2"/><path d="M8 10V7a4 4 0 018 0v3"/>',
+ users:'<circle cx="9" cy="8" r="3.5"/><path d="M2.5 20c.8-3.5 3.4-5.5 6.5-5.5s5.7 2 6.5 5.5M16 4.5a3.5 3.5 0 010 7M18 14.5c2 .7 3.2 2.6 3.5 5.5"/>',
+ grid:'<rect x="3" y="3" width="7" height="7" rx="1.5"/><rect x="14" y="3" width="7" height="7" rx="1.5"/><rect x="3" y="14" width="7" height="7" rx="1.5"/><rect x="14" y="14" width="7" height="7" rx="1.5"/>',
+ coin:'<ellipse cx="12" cy="6" rx="8" ry="3"/><path d="M4 6v6c0 1.7 3.6 3 8 3s8-1.3 8-3V6M4 12v6c0 1.7 3.6 3 8 3s8-1.3 8-3v-6"/>',
+ team:'<path d="M4 20v-2a4 4 0 014-4h8a4 4 0 014 4v2"/><circle cx="12" cy="7" r="4"/>',
+ clock:'<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3 2"/>',
+ folder:'<path d="M3 7a2 2 0 012-2h4l2 2h8a2 2 0 012 2v9a2 2 0 01-2 2H5a2 2 0 01-2-2z"/>',
+ chart:'<path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/>',
+ bell:'<path d="M6 16V11a6 6 0 0112 0v5l2 2H4z"/><path d="M10 21h4"/>',
+ rev:'<path d="M4 12a8 8 0 0114-5.3L20 9M20 4v5h-5M20 12a8 8 0 01-14 5.3L4 15M4 20v-5h5"/>',
+ scale:'<path d="M12 3v18M5 7h14M5 7l-3 7a3 3 0 006 0zM19 7l-3 7a3 3 0 006 0z"/>',
+ calc:'<rect x="5" y="3" width="14" height="18" rx="2"/><path d="M8 7h8M8 12h2M14 12h2M8 16h2M14 16h2"/>'
+};
+const svg=k=>`<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round">${I[k]}</svg>`;
+const t=(es,en)=>`<span class="es">${es}</span><span class="en">${en}</span>`;
+
+/* hero mini chart: last 6 months, data from preview */
+const IN=[2.88,2.88,12.48,14.4,22.08,19.2],OUT=[1.5,1.5,6,9.5,15.5,1],M=['jul','ago','sep','oct','nov','dic'],mx=24;
+document.getElementById('chart').innerHTML=IN.map((v,i)=>`<div><i style="height:${v/mx*100}%;background:#4cc2bb"></i><i style="height:${OUT[i]/mx*100}%;background:#ec85a4"></i></div>`).join('');
+document.getElementById('months').innerHTML=M.map(m=>`<span>${m}</span>`).join('');
+
+/* flow steps */
+const S=[['doc','Contrato','Contract','Valor, moneda y fechas','Value, currency and dates'],
+['plan','Plan de pagos','Payment plan','Cuotas con vencimiento','Instalments with due dates'],
+['send','Cuenta de cobro','Cuenta de cobro','PDF y soportes','PDF and supporting files'],
+['stamp','Radicado','Radicado','Número y estado','Filing number and status'],
+['bank','Pago recibido','Payment received','Con retención en la fuente','With withholding tax'],
+['check','Conciliado','Reconciled','Caja y cartera al día','Cash and receivables up to date']];
+document.getElementById('steps').innerHTML=S.map(s=>`<div class="st"><div class="dot">${svg(s[0])}</div><b>${t(s[1],s[2])}</b><span>${t(s[3],s[4])}</span></div>`).join('');
+
+/* modules */
+const G=[
+ {es:'Base',en:'Foundation',des:'Diseño y acceso',den:'Design and access',m:[
+  {i:'spark',f:1,es:'Diseño premium',en:'Premium design',b:[['Sistema de diseño propio con los colores de Lupa: verde azulado y frambuesa','Lupa\'s own design system in its colours: teal and raspberry'],['Tipografías, botones, tablas, estados y gráficos','Type, buttons, tables, statuses and charts'],['Modo claro y oscuro','Light and dark mode'],['Computador, tableta y celular','Desktop, tablet and phone']]},
+  {i:'lock',es:'Acceso y seguridad',en:'Access and security',b:[['Correo, contraseña y verificación en dos pasos','Email, password and two-step verification'],['Recuperación de contraseña','Password recovery'],['Dirección ve todo; Finanzas, finanzas y contratos; Colaborador, sus proyectos sin valores','Management sees all; Finance, finance and contracts; Team member, own projects without amounts'],['Invitar, suspender y cambiar rol','Invite, suspend and change roles']]}]},
+ {es:'Contratos y proyectos',en:'Contracts and projects',des:'De dónde viene el dinero',den:'Where the money comes from',m:[
+  {i:'users',es:'Clientes y contratos',en:'Clients and contracts',b:[['Clientes y contactos','Clients and contacts'],['Contratos con valor, moneda, fechas, tipo y estado','Contracts with value, currency, dates, type and status'],['Los proyectos no pueden sumar más que el contrato','Projects cannot add up to more than the contract']]},
+  {i:'grid',es:'Proyectos',en:'Projects',b:[['Lista y tarjetas, con búsqueda y filtros por estado y cliente','List and cards, with search and filters by status and client'],['Pestañas: Resumen, Cobros, Pagos y costos, Documentos','Tabs: Summary, Collections, Payments and costs, Documents'],['Avance, líder, fechas y nivel de riesgo','Progress, lead, dates and risk level']]}]},
+ {es:'Dinero',en:'Money',des:'Lo que entra, lo que sale y lo que se debe',den:'What comes in, goes out and is owed',m:[
+  {i:'doc',f:1,es:'Plan de pagos y cuentas de cobro',en:'Payment plan and cuentas de cobro',b:[['Cuotas planificadas, emitidas o anuladas, con vencimiento','Planned, issued or cancelled instalments, with due dates'],['Estado calculado solo: emitida, pago parcial, pagada o vencida','Status computed automatically: issued, partly paid, paid or overdue'],['Cuenta de cobro en PDF con los datos del contrato','Cuenta de cobro PDF with the contract details'],['Soportes: informe, certificado del supervisor, PILA, RUT','Supporting files: report, supervisor certificate, PILA, RUT'],['Radicado: borrador, emitida, radicada, observada, aceptada','Radicado: draft, issued, filed, observed, accepted'],['Una sola cuenta de cobro vigente por cuota','Only one active cuenta de cobro per instalment']]},
+  {i:'bank',es:'Pagos recibidos',en:'Payments received',b:[['Pago real con retención en la fuente y referencia bancaria','Actual payment with withholding tax and bank reference'],['Pagos parciales aplicados a una cuota','Partial payments applied to an instalment'],['Registrado, confirmado, conciliado','Recorded, confirmed, reconciled'],['Reverso con motivo; el registro original se conserva','Reversal with a reason; the original record stays'],['No se paga de más ni se repite una referencia','No overpayment and no repeated reference']]},
+  {i:'team',es:'Costos y pagos al equipo',en:'Costs and team payments',b:[['Gastos por proyecto: personal, infraestructura, terceros, herramientas, otros','Costs by project: staff, infrastructure, third parties, tools, other'],['Pagos a cada persona del equipo por proyecto','Payments to each team member by project'],['Presupuesto de costo frente a costo real','Cost budget against actual cost']]},
+  {i:'clock',es:'Cartera',en:'Receivables',b:[['Exigible, vencida y pendiente de facturar','Due, overdue and not yet billed'],['Edades: al día, 1–30, 31–60, 61–90 y más de 90 días','Ageing: current, 1–30, 31–60, 61–90 and over 90 days'],['Cobros vencidos con días de atraso','Overdue collections with days late']]}]},
+ {es:'Control',en:'Control',des:'Ver, encontrar y no olvidar',den:'See, find and never forget',m:[
+  {i:'folder',es:'Documentos',en:'Documents',b:[['Carga real de archivos, privados y con versiones','Real file upload, private and versioned'],['Contrato, soporte, acta, cuenta de cobro, comprobante, informe','Contract, support, minutes, cuenta de cobro, receipt, report'],['Documentos pendientes marcados como faltantes','Pending documents flagged as missing']]},
+  {i:'chart',f:1,es:'Panel de inicio',en:'Home dashboard',b:[['Contratado, recibido, por cobrar y cartera vencida','Contracted, received, to collect and overdue'],['Facturado, costos y caja neta','Billed, costs and net cash'],['Entradas y salidas de los últimos seis meses','Money in and out over the last six months'],['Proyectos con avance, recaudo, saldo y riesgo','Projects with progress, collected, balance and risk'],['Selector COP / USD, fecha de corte y cliente','COP / USD switch, cut-off date and client']]},
+  {i:'bell',es:'Alertas y control',en:'Alerts and control',b:[['Alertas en la aplicación y por correo','In-app and email alerts'],['Cobro vencido, cuota por cobrar, documento faltante','Overdue collection, instalment due, missing document'],['Búsqueda global y registro de auditoría','Global search and audit log'],['Exportación a Excel (CSV)','Export to Excel (CSV)'],['Organización, moneda base y zona horaria Bogotá','Organisation, base currency and Bogotá time zone']]}]}
+];
+document.getElementById('groups').innerHTML=G.map(g=>`<div class="grp"><header><h3>${t(g.es,g.en)}</h3><span>${t(g.des,g.den)}</span></header><div class="cards">${g.m.map(m=>`<article class="card${m.f?' feat':''}"><div class="ic">${svg(m.i)}</div><h4>${t(m.es,m.en)}</h4><ul>${m.b.map(b=>`<li>${t(b[0],b[1])}</li>`).join('')}</ul></article>`).join('')}</div></div>`).join('');
+
+/* rules */
+const R=[['calc','Decimales exactos','Exact decimals','Nunca redondeos de cálculo.','Never rounding errors.'],
+['coin','Pesos y dólares aparte','Pesos and dollars apart','Nunca se suman entre sí.','Never added together.'],
+['rev','Pagos que no se editan','Payments are never edited','Se corrigen con un reverso y su motivo.','Corrected with a reversal and its reason.'],
+['scale','La retención no es caja','Withholding is not cash','Reduce la deuda, no el dinero recibido.','It reduces debt, not money received.'],
+['check','Estados automáticos','Automatic statuses','Vencido, parcial o pagado se calcula solo.','Overdue, partial or paid is computed.']];
+document.getElementById('rules').innerHTML=R.map(r=>`<div>${svg(r[0])}<b>${t(r[1],r[2])}</b><span>${t(r[3],r[4])}</span></div>`).join('');
+
+/* tech layers */
+const L=[['Aplicación web','Web app','Next.js · React','Computador, tableta y celular, sin instalar nada','Desktop, tablet and phone, nothing to install'],
+['Servidor','Server','NestJS · API REST','Aplica las reglas de dinero y permisos','Enforces money and permission rules'],
+['Base de datos','Database','PostgreSQL','Información de todos los usuarios, segura','Everyone\'s data, kept safe'],
+['Archivos','Files','Nube privada','Contratos y soportes, con versiones','Contracts and supports, versioned'],
+['Tareas de fondo','Background jobs','Redis · colas','PDF, correos y vencimientos cada día','PDFs, emails and daily due-date checks'],
+['Seguridad','Security','MFA · roles','Cada persona ve solo lo suyo','Everyone sees only what is theirs'],
+['Copias y registro','Backups and log','Diarias · auditoría','Nada se pierde, todo queda registrado','Nothing lost, every change logged']];
+document.getElementById('layers').innerHTML=L.map(l=>`<div class="ly"><b>${t(l[0],l[1])}</b><code>${l[2]}</code><span>${t(l[3],l[4])}</span></div>`).join('');
+
+/* deliverables */
+const D=[['Aplicación publicada en su dominio, con HTTPS','App published on your domain, with HTTPS'],
+['Entorno de pruebas para revisar antes de publicar','Test environment to review before publishing'],
+['Código fuente completo en un repositorio a su nombre','Full source code in a repository in your name'],
+['Sus 5 proyectos cargados: PGN, Radar Político, Inmigración, Live Insight y México','Your 5 projects loaded: PGN, Radar Político, Inmigración, Live Insight and México'],
+['Sistema de diseño: colores, tipografías y componentes','Design system: colours, type and components'],
+['Documentación técnica de la API y la instalación','Technical docs for the API and installation'],
+['Manual de uso corto, en español, con capturas','Short user guide in Spanish, with screenshots'],
+['Copias de seguridad diarias configuradas','Daily backups configured'],
+['Pruebas automáticas de las reglas de dinero','Automated tests of the money rules'],
+['Sesión de capacitación en línea','Online training session'],
+['Corrección de errores después de la entrega','Bug fixes after delivery']];
+document.getElementById('checks').innerHTML=D.map(d=>`<li>${svg('check')}<span>${t(d[0],d[1])}</span></li>`).join('');
+
+/* phase 1 + out of scope */
+const P=[['Órdenes de pago','Payment orders'],['Control financiero','Financial control'],['Gastos y compras','Expenses and purchasing'],['Actividades y cronograma','Activities and schedule'],['Entregables','Deliverables'],['Riesgos y cambios','Risks and changes'],['Recursos y horas','Resources and hours'],['Soporte y ANS','Support and SLAs'],['CRM y área comercial','CRM and sales'],['Licencias','Licences'],['Portal del cliente','Client portal'],['Roles completos','Full roles'],['Automatizaciones y WhatsApp','Automations and WhatsApp'],['Reportes Excel y PDF','Excel and PDF reports']];
+document.getElementById('phase1').innerHTML=P.map(p=>`<span>${t(p[0],p[1])}</span>`).join('');
+const O=[['Facturación electrónica ante la DIAN','DIAN electronic invoicing'],['Contabilidad completa: libros, balances, impuestos','Full accounting: ledgers, statements, tax returns'],['Nómina y seguridad social','Payroll and social security'],['Conexión con bancos o extractos','Bank connection or statement import'],['Conversión automática entre pesos y dólares','Automatic peso–dollar conversion'],['Aplicación móvil nativa','Native mobile app']];
+document.getElementById('outscope').innerHTML=O.map(o=>`<li>${t(o[0],o[1])}</li>`).join('');
+
+/* language */
+const root=document.documentElement,bes=document.getElementById('l-es'),ben=document.getElementById('l-en');
+const setL=l=>{root.lang=l;bes.setAttribute('aria-pressed',l==='es');ben.setAttribute('aria-pressed',l==='en');try{localStorage.setItem('lupa-mvp-lang',l)}catch(e){}};
+bes.addEventListener('click',()=>setL('es'));ben.addEventListener('click',()=>setL('en'));
+let saved=null;try{saved=localStorage.getItem('lupa-mvp-lang')}catch(e){}
+if(saved==='en')setL('en');
+}
+</script>
+</body>
+</html>

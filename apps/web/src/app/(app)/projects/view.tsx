@@ -1,0 +1,116 @@
+'use client';
+
+import { useMemo, useState } from 'react';
+import Link from 'next/link';
+import { useRouter } from 'next/navigation';
+import useSWR from 'swr';
+import { AnimatePresence, motion } from 'motion/react';
+import { useTranslations } from 'next-intl';
+import { LayoutGrid, List, Plus, Search } from 'lucide-react';
+import { canWrite, seesMoney } from '@lupa/core';
+import { useFmt } from '@/lib/providers';
+import type { ProjectRow, ProjectStatus, Risk } from '@/lib/types';
+import { useMe } from '@/components/shell';
+import { ProjectDrawer } from '@/components/project-form';
+import { Badge, DataTable, Empty, ErrorState, Item, LoadingCards, PageHeader, Progress, RiskBadge, Segmented, Stagger } from '@/components/ui';
+
+const STATUS: ProjectStatus[] = ['ACTIVE', 'PLANNING', 'PAUSED', 'CLOSED'];
+
+export default function Projects() {
+  const t = useTranslations('projects');
+  const tc = useTranslations('common');
+  const ts = useTranslations('enums.projectStatus');
+  const fmt = useFmt();
+  const router = useRouter();
+  const me = useMe();
+  const money = me ? seesMoney(me.user.role) : false;
+  const { data, error, mutate } = useSWR<ProjectRow[]>('/projects');
+  // Pages under (app) render only in the browser, after the session check, so localStorage is available.
+  const [view, setView] = useState<'cards' | 'list'>(() => (localStorage.getItem('lupa-projects-view') === 'list' ? 'list' : 'cards'));
+  const [status, setStatus] = useState<'ALL' | ProjectStatus>('ALL');
+  const [q, setQ] = useState('');
+  const [creating, setCreating] = useState(false);
+
+  const rows = useMemo(() => {
+    const term = q.trim().toLowerCase();
+    return (data ?? []).filter((p) => (status === 'ALL' || p.status === status) && (!term || `${p.code} ${p.name} ${p.clientName}`.toLowerCase().includes(term)));
+  }, [data, status, q]);
+
+  const statusTone: Record<ProjectStatus, string> = { ACTIVE: 'teal', PLANNING: 'plain', PAUSED: 'amber', CLOSED: 'plain' };
+
+  return (
+    <>
+      <PageHeader title={t('title')} sub={t('subtitle')}
+        actions={me && canWrite(me.user.role, 'projects') && <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={16} />{t('new')}</button>} />
+
+      <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 20 }}>
+        <div style={{ position: 'relative', flex: '1 1 240px', maxWidth: 360 }}>
+          <Search size={16} style={{ position: 'absolute', left: 13, top: 14, color: 'var(--faint)' }} />
+          <input className="input" style={{ paddingLeft: 38, height: 44 }} placeholder={tc('search')} aria-label={tc('search')} value={q} onChange={(e) => setQ(e.target.value)} />
+        </div>
+        <Segmented<'ALL' | ProjectStatus> size="sm" label={t('filterStatus')} value={status} onChange={setStatus}
+          options={[{ value: 'ALL', label: tc('all'), count: data?.length ?? 0 }, ...STATUS.map((s) => ({ value: s, label: ts(s), count: data?.filter((p) => p.status === s).length ?? 0 }))]} />
+        <div style={{ marginLeft: 'auto' }}>
+          <Segmented size="sm" value={view} onChange={(v) => { setView(v); localStorage.setItem('lupa-projects-view', v); }}
+            options={[{ value: 'cards', label: <span title={t('cards')} style={{ display: 'flex' }}><LayoutGrid size={15} /></span> }, { value: 'list', label: <span title={t('list')} style={{ display: 'flex' }}><List size={15} /></span> }]} />
+        </div>
+      </div>
+
+      {error ? <ErrorState onRetry={() => mutate()} /> : !data ? <LoadingCards n={6} h={150} /> : (
+        <AnimatePresence mode="wait" initial={false}>
+          <motion.div key={view} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -6 }} transition={{ duration: 0.22 }}>
+            {view === 'cards' ? (
+              rows.length === 0 ? <div className="card"><Empty text={q ? tc('noResults') : tc('empty')} /></div> : (
+                <Stagger key={status + q} style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))' }}>
+                  {rows.map((p) => {
+                    const collected = money && Number(p.amount) > 0 ? Math.round((Number(p.applied ?? 0) / Number(p.amount)) * 100) : null;
+                    return (
+                      <Item key={p.id}>
+                        <Link href={`/projects/${p.id}`} className="card card-pad lift plain" style={{ display: 'grid', gap: 16, height: '100%' }}>
+                          <div style={{ display: 'flex', justifyContent: 'space-between', gap: 8, alignItems: 'center' }}>
+                            <span className="badge plain num">{p.code}</span>
+                            <span style={{ display: 'flex', gap: 6 }}><Badge value={statusTone[p.status]} label={ts(p.status)} /><RiskBadge risk={p.risk as Risk} /></span>
+                          </div>
+                          <div>
+                            <div className="serif" style={{ fontSize: 19, lineHeight: 1.25 }}>{p.name}</div>
+                            <div style={{ fontSize: 13.5, color: 'var(--muted)', marginTop: 4 }}>{p.clientName}{p.leadName ? ` · ${p.leadName}` : ''}</div>
+                          </div>
+                          {money && (
+                            <div style={{ display: 'grid', gridTemplateColumns: '1fr 1fr', gap: 12 }}>
+                              <div><div style={{ fontSize: 12, color: 'var(--muted)' }}>{t('value')}</div><div className="num" style={{ fontWeight: 650, fontSize: 17 }}>{fmt.compact(p.amount, p.currency)}</div></div>
+                              <div><div style={{ fontSize: 12, color: 'var(--muted)' }}>{t('pending')}</div><div className="num" style={{ fontWeight: 650, fontSize: 17, color: Number(p.overdue) > 0 ? 'var(--berry)' : undefined }}>{fmt.compact(p.receivable, p.currency)}</div></div>
+                            </div>
+                          )}
+                          <div style={{ display: 'grid', gap: 8, marginTop: 'auto' }}>
+                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, color: 'var(--muted)' }}>
+                              <span>{t('progress')} <b className="num" style={{ color: 'var(--ink)' }}>{p.progress}%</b></span>
+                              {collected !== null && <span>{t('collected')} <b className="num" style={{ color: 'var(--ink)' }}>{collected}%</b></span>}
+                            </div>
+                            <Progress value={p.progress} />
+                          </div>
+                        </Link>
+                      </Item>
+                    );
+                  })}
+                </Stagger>
+              )
+            ) : (
+              <DataTable rows={rows} onRow={(p) => router.push(`/projects/${p.id}`)} initialSort={{ key: 'name', dir: 1 }}
+                cols={[
+                  { key: 'name', label: tc('project'), sort: (p) => p.name, render: (p) => <div><div style={{ fontWeight: 600 }}>{p.name}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{p.code} · {p.clientName}</div></div> },
+                  { key: 'status', label: tc('status'), sort: (p) => p.status, render: (p) => <Badge value={statusTone[p.status]} label={ts(p.status)} /> },
+                  { key: 'progress', label: t('progress'), width: 150, sort: (p) => p.progress, render: (p) => <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><div style={{ flex: 1 }}><Progress value={p.progress} /></div><span className="num" style={{ fontSize: 12.5, width: 32 }}>{p.progress}%</span></div> },
+                  ...(money ? [
+                    { key: 'amount', label: t('value'), align: 'r' as const, sort: (p: ProjectRow) => Number(p.amount), render: (p: ProjectRow) => <span className="num">{fmt.money(p.amount, p.currency)}</span> },
+                    { key: 'rec', label: t('pending'), align: 'r' as const, sort: (p: ProjectRow) => Number(p.receivable), render: (p: ProjectRow) => <span className="num" style={{ fontWeight: 600, color: Number(p.overdue) > 0 ? 'var(--berry)' : undefined }}>{fmt.money(p.receivable, p.currency)}</span> },
+                  ] : []),
+                  { key: 'risk', label: t('risk'), sort: (p) => ['LOW', 'MEDIUM', 'HIGH'].indexOf(p.risk), render: (p) => <RiskBadge risk={p.risk} /> },
+                ]} />
+            )}
+          </motion.div>
+        </AnimatePresence>
+      )}
+      <ProjectDrawer open={creating} onClose={() => setCreating(false)} onDone={(id) => { mutate(); router.push(`/projects/${id}`); }} />
+    </>
+  );
+}
