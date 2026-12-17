@@ -74,7 +74,16 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?(): void }) {
                   return (
                     <Link key={i.href} href={i.href} onClick={onNavigate} prefetch className={`side-link${on ? ' on' : ''}`} aria-current={on ? 'page' : undefined}>
                       {on && <motion.span layoutId={onNavigate ? 'nav-pill-m' : 'nav-pill'} className="side-pill" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
-                      <span className="side-ico"><Icon size={16} strokeWidth={on ? 2.1 : 1.8} /></span>
+                      <span className="side-ico">
+                        <span className="side-glyph"><Icon size={16} strokeWidth={on ? 2.1 : 1.8} /></span>
+                        {on && (
+                          <svg className="side-lens" viewBox="0 0 24 24" aria-hidden>
+                            <circle cx="10" cy="10" r="6.6" fill="rgba(255,250,235,.28)" stroke="#f7d58c" strokeWidth="2.2" />
+                            <path d="M7 7.4A4 4 0 0 1 11 5.6" fill="none" stroke="#fff" strokeOpacity=".9" strokeWidth="1.3" strokeLinecap="round" />
+                            <path d="M15 15L20.4 20.4" stroke="#f7d58c" strokeWidth="3" strokeLinecap="round" />
+                          </svg>
+                        )}
+                      </span>
                       <span className="side-txt">{t(i.key)}</span>
                     </Link>
                   );
@@ -203,13 +212,14 @@ function TopBar({ me, onMenu, onSearch }: { me: Me; onMenu(): void; onSearch(): 
     router.replace('/login');
   };
   return (
-    <div className="topbar">
+    <div className="topbar"><div className="topbar-in">
       <button className="btn btn-quiet btn-icon lg-hide" onClick={onMenu} aria-label="Menu"><Menu /></button>
       <button onClick={onSearch} className="btn btn-ghost" style={{ justifyContent: 'flex-start', flex: '0 1 340px', color: 'var(--faint)', fontWeight: 400 }}>
         <Search size={16} /><span className="sm-hide" style={{ flex: 1, textAlign: 'left' }}>{t('search')}</span>
         <kbd className="sm-hide" style={{ fontSize: 11, border: '1px solid var(--line-2)', borderRadius: 6, padding: '1px 6px' }}>Ctrl K</kbd>
       </button>
       <div style={{ flex: 1 }} />
+      <div className="topbar-tools">
       <div className="sm-hide"><Segmented size="sm" label={t('currency')} value={p.currency} onChange={p.setCurrency} options={[{ value: 'COP', label: 'COP' }, { value: 'USD', label: 'USD' }]} /></div>
       <span className="sm-hide"><DateInput required aria-label={t('cutoff')} title={t('cutoff')} value={p.cutoff} onChange={(e) => e.target.value && p.setCutoff(e.target.value)} style={{ width: 150, height: 38, fontSize: 13 }} /></span>
       <Segmented size="sm" label={t('language')} value={p.locale} onChange={(l) => p.setLocale(l)} options={[{ value: 'es', label: 'ES' }, { value: 'en', label: 'EN' }]} />
@@ -220,6 +230,7 @@ function TopBar({ me, onMenu, onSearch }: { me: Me; onMenu(): void; onSearch(): 
           </motion.span>
         </AnimatePresence>
       </button>
+      </div>
       <div style={{ position: 'relative' }}>
         <button className="btn btn-quiet" onClick={() => setMenu((m) => !m)} aria-expanded={menu} style={{ padding: '0 8px' }}>
           <span style={{ width: 32, height: 32, borderRadius: 10, display: 'grid', placeItems: 'center', background: 'linear-gradient(135deg, #e2b35c, #9c6026)', color: '#fff', fontWeight: 700, fontSize: 12 }}>{initials(me.user.name)}</span>
@@ -242,7 +253,7 @@ function TopBar({ me, onMenu, onSearch }: { me: Me; onMenu(): void; onSearch(): 
           )}
         </AnimatePresence>
       </div>
-    </div>
+    </div></div>
   );
 }
 

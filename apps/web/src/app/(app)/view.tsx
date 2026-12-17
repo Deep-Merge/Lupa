@@ -4,7 +4,7 @@ import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import useSWR from 'swr';
 import { useTranslations } from 'next-intl';
-import { AlertTriangle, ArrowUpRight, CalendarClock, CheckCircle2, FileWarning, ReceiptText } from 'lucide-react';
+import { AlertTriangle, ArrowUpRight, Banknote, CalendarClock, CheckCircle2, FileSignature, FileWarning, ReceiptText, Wallet } from 'lucide-react';
 import { seesMoney, type Currency } from '@lupa/core';
 import { qs } from '@/lib/api';
 import { useFmt, usePrefs } from '@/lib/providers';
@@ -98,10 +98,10 @@ function MoneyDashboard({ data }: { data: DashboardData }) {
           </div>
         </Item>
         <div className="kpi-grid">
-          <Kpi label={t('contracted')} value={n(m.contracted)} fmt={compact} foot={`${t('billed')}: ${compact(n(m.billed))}`} />
-          <Kpi label={t('received')} value={n(m.received)} fmt={compact} foot={t('ofContracted', { pct: pctReceived })} progress={pctReceived} />
-          <Kpi label={t('cash')} value={n(m.cash)} fmt={compact} foot={t('cashHint')} />
-          <Kpi label={t('costs')} value={n(m.cost)} fmt={compact} foot={`${t('withholding')}: ${compact(n(m.withholding))}`} />
+          <Kpi icon={FileSignature} label={t('contracted')} value={n(m.contracted)} fmt={compact} foot={`${t('billed')}: ${compact(n(m.billed))}`} />
+          <Kpi icon={Banknote} label={t('received')} value={n(m.received)} fmt={compact} foot={t('ofContracted', { pct: pctReceived })} progress={pctReceived} />
+          <Kpi icon={Wallet} label={t('cash')} value={n(m.cash)} fmt={compact} foot={t('cashHint')} />
+          <Kpi icon={ReceiptText} label={t('costs')} value={n(m.cost)} fmt={compact} foot={`${t('withholding')}: ${compact(n(m.withholding))}`} />
         </div>
       </div>
 
@@ -179,11 +179,11 @@ function MoneyDashboard({ data }: { data: DashboardData }) {
   );
 }
 
-function Kpi({ label, value, fmt, foot, progress }: { label: string; value: number; fmt(n: number): string; foot?: string; progress?: number }) {
+function Kpi({ icon: Icon, label, value, fmt, foot, progress }: { icon: typeof Wallet; label: string; value: number; fmt(n: number): string; foot?: string; progress?: number }) {
   return (
     <Item>
       <div className="card card-pad lift kpi" style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <span className="kpi-k">{label}</span>
+        <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}><span className="kpi-k">{label}</span><span className="kpi-ico"><Icon size={15} /></span></span>
         <span className="kpi-val"><Counter value={value} format={fmt} /></span>
         {progress !== undefined && <Progress value={progress} />}
         {foot && <span style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 'auto' }}>{foot}</span>}
