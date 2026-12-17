@@ -76,13 +76,6 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?(): void }) {
                       {on && <motion.span layoutId={onNavigate ? 'nav-pill-m' : 'nav-pill'} className="side-pill" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
                       <span className="side-ico">
                         <span className="side-glyph"><Icon size={16} strokeWidth={on ? 2.1 : 1.8} /></span>
-                        {on && (
-                          <svg className="side-lens" viewBox="0 0 24 24" aria-hidden>
-                            <circle cx="10" cy="10" r="6.6" fill="rgba(255,250,235,.28)" stroke="#f7d58c" strokeWidth="2.2" />
-                            <path d="M7 7.4A4 4 0 0 1 11 5.6" fill="none" stroke="#fff" strokeOpacity=".9" strokeWidth="1.3" strokeLinecap="round" />
-                            <path d="M15 15L20.4 20.4" stroke="#f7d58c" strokeWidth="3" strokeLinecap="round" />
-                          </svg>
-                        )}
                       </span>
                       <span className="side-txt">{t(i.key)}</span>
                     </Link>
@@ -221,7 +214,9 @@ function TopBar({ me, onMenu, onSearch }: { me: Me; onMenu(): void; onSearch(): 
       <div style={{ flex: 1 }} />
       <div className="topbar-tools">
       <div className="sm-hide"><Segmented size="sm" label={t('currency')} value={p.currency} onChange={p.setCurrency} options={[{ value: 'COP', label: 'COP' }, { value: 'USD', label: 'USD' }]} /></div>
+      <span className="tb-sep sm-hide" />
       <span className="sm-hide"><DateInput required aria-label={t('cutoff')} title={t('cutoff')} value={p.cutoff} onChange={(e) => e.target.value && p.setCutoff(e.target.value)} style={{ width: 150, height: 38, fontSize: 13 }} /></span>
+      <span className="tb-sep sm-hide" />
       <Segmented size="sm" label={t('language')} value={p.locale} onChange={(l) => p.setLocale(l)} options={[{ value: 'es', label: 'ES' }, { value: 'en', label: 'EN' }]} />
       <button className="btn btn-quiet btn-icon" aria-label={dark ? t('lightMode') : t('darkMode')} title={dark ? t('lightMode') : t('darkMode')} onClick={() => p.setTheme(dark ? 'light' : 'dark')}>
         <AnimatePresence mode="wait" initial={false}>
@@ -233,7 +228,7 @@ function TopBar({ me, onMenu, onSearch }: { me: Me; onMenu(): void; onSearch(): 
       </div>
       <div style={{ position: 'relative' }}>
         <button className="btn btn-quiet" onClick={() => setMenu((m) => !m)} aria-expanded={menu} style={{ padding: '0 8px' }}>
-          <span style={{ width: 32, height: 32, borderRadius: 10, display: 'grid', placeItems: 'center', background: 'linear-gradient(135deg, #e2b35c, #9c6026)', color: '#fff', fontWeight: 700, fontSize: 12 }}>{initials(me.user.name)}</span>
+          <span className="tb-avatar">{initials(me.user.name)}</span>
           <ChevronDown size={14} />
         </button>
         <AnimatePresence>

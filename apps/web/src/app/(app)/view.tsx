@@ -211,7 +211,7 @@ function Alerts({ alerts, currency }: { alerts: Alert[]; currency: Currency }) {
           const tab = a.kind === 'missingDoc' ? 'documents' : 'billing';
           return (
             <Link key={a.kind + a.refId} href={`/projects/${a.projectId}?tab=${tab}`} className="plain alert-row">
-              <span style={{ width: 34, height: 34, flex: 'none', borderRadius: 10, display: 'grid', placeItems: 'center', background: hot ? 'var(--berry-soft)' : a.severity === 'medium' ? 'var(--amber-soft)' : 'var(--teal-soft)', color: hot ? 'var(--berry)' : a.severity === 'medium' ? 'var(--amber)' : 'var(--teal)' }}><Icon size={16} /></span>
+              <span className={`alert-ico ${a.severity}`}><Icon size={16} strokeWidth={1.8} /></span>
               <span style={{ flex: 1, minWidth: 0 }}>
                 <span style={{ display: 'block', fontSize: 13.5, fontWeight: 600 }}>
                   {a.kind === 'overdue' ? ta('overdue', { days: tc('days', { n: a.days ?? 0 }) }) : a.kind === 'dueSoon' ? ta('dueSoon', { days: tc('days', { n: a.days ?? 0 }) }) : ta(a.kind)}
