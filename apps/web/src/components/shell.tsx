@@ -17,7 +17,7 @@ import type { Me, ProjectRow } from '@/lib/types';
 import { Segmented, ease } from './ui';
 import { AppSky, SideSky } from './sky';
 import { DateInput } from './date-input';
-import { Coin } from './coin';
+import { LensMark, Wordmark } from './coin';
 
 const NAV: { group: 'general' | 'money' | 'control' | 'admin'; items: { href: string; area: Area; key: string; icon: typeof LayoutDashboard }[] }[] = [
   { group: 'general', items: [
@@ -39,18 +39,14 @@ const NAV: { group: 'general' | 'money' | 'control' | 'admin'; items: { href: st
   ] },
 ];
 
-/** Lupa's mark: the flat gold coin (see coin.tsx). */
+/** Lupa's symbol: the "p" drawn as a gold magnifying glass (see coin.tsx). */
 export function LogoMark({ size = 30, live = false }: { size?: number; live?: boolean }) {
-  return <Coin size={size} live={live} />;
+  return <LensMark size={size} live={live} />;
 }
 
+/** The full Lupa wordmark; `light` for dark backgrounds such as the sidebar. */
 export function Logo({ light = true, size = 30 }: { light?: boolean; size?: number }) {
-  return (
-    <span style={{ display: 'inline-flex', alignItems: 'center', gap: size * 0.36, color: light ? '#fff' : 'var(--ink)' }}>
-      <LogoMark size={size} />
-      <span style={{ fontSize: size * 0.74, fontWeight: 700, letterSpacing: '-0.035em', lineHeight: 1 }}>Lupa</span>
-    </span>
-  );
+  return <Wordmark size={size} light={light} />;
 }
 
 const initials = (n: string) => n.split(/\s+/).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
