@@ -252,11 +252,15 @@ h1.page { font-family: var(--font-display), var(--font-jakarta), ui-sans-serif, 
 @media (max-width: 640px) { .sm-hide { display: none !important; } }
 
 /* Layout helpers */
-/* Top bar: no edges at all. It lines up with the page, its paper fades into the page as you
-   scroll, and the controls rest in one soft tray instead of separate outlined boxes. No live blur. */
-.topbar { position: sticky; top: 0; z-index: 30; height: 76px;
-  background: linear-gradient(180deg, var(--bg) 0%, var(--bg) 70%, color-mix(in srgb, var(--bg) 0%, transparent) 100%); }
-.topbar-in { display: flex; align-items: center; gap: 10px; height: 100%; width: 100%; max-width: 1320px; margin: 0 auto; padding: 0 clamp(16px, 3vw, 36px); }
+/* Top bar: an opaque band of warm paper across the full width. No edge while at the top of the page;
+   once the page scrolls under it, a soft shadow appears. Controls rest in one floating tray. No live blur. */
+.topbar { position: sticky; top: 0; z-index: 30; height: 76px; background: var(--bg); transition: box-shadow .4s var(--ease); }
+.topbar.scrolled { box-shadow: 0 1px 0 color-mix(in srgb, var(--line) 70%, transparent), 0 14px 30px -22px rgba(90,58,16,.4); }
+:root[data-theme="dark"] .topbar.scrolled { box-shadow: 0 1px 0 rgba(255,240,210,.06), 0 14px 30px -20px rgba(0,0,0,.8); }
+.topbar-in { display: flex; align-items: center; gap: 10px; height: 100%; width: 100%; padding: 0 clamp(16px, 2.4vw, 32px); }
+.seg-thumb { position: absolute; inset: 0; border-radius: 9px; background: var(--surface); box-shadow: var(--shadow-sm); opacity: 0; transform: scale(.9);
+  transition: opacity .35s var(--ease), transform .45s var(--ease); }
+[aria-checked="true"] > .seg-thumb { opacity: 1; transform: none; }
 .topbar .btn-ghost { border-color: transparent; border-radius: 14px; background: color-mix(in srgb, var(--ink) 4%, transparent); box-shadow: none;
   transition: background-color .3s, box-shadow .4s var(--ease), color .3s; }
 .topbar .btn-ghost:hover { border-color: transparent; color: var(--muted); background: var(--surface); box-shadow: 0 10px 26px -16px rgba(140,90,30,.45); }

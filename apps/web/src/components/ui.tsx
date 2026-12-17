@@ -107,7 +107,9 @@ export function Progress({ value, tone: tn }: { value: number; tone?: 'berry' })
 
 /* ───────── Segmented control with a gliding pill ───────── */
 
-export function Segmented<T extends string>({ value, options, onChange, size = 'md', label }: { value: T; options: { value: T; label: ReactNode; count?: number }[]; onChange(v: T): void; size?: 'sm' | 'md'; label?: string }) {
+/** `slide`: the thumb glides between options. Off for controls that live in the persistent top bar, where a
+ *  shared-layout thumb would fly in from its old screen position whenever the page changes; there it fades. */
+export function Segmented<T extends string>({ value, options, onChange, size = 'md', label, slide = true }: { value: T; options: { value: T; label: ReactNode; count?: number }[]; onChange(v: T): void; size?: 'sm' | 'md'; label?: string; slide?: boolean }) {
   const id = useId();
   return (
     <div role="radiogroup" aria-label={label} style={{ display: 'inline-flex', padding: 3, borderRadius: 12, background: 'var(--bg-2)', border: '1px solid var(--line)' }}>
@@ -121,7 +123,8 @@ export function Segmented<T extends string>({ value, options, onChange, size = '
             onClick={() => onChange(o.value)}
             style={{ position: 'relative', border: 0, background: 'transparent', cursor: 'pointer', height: size === 'sm' ? 30 : 36, padding: size === 'sm' ? '0 10px' : '0 14px', borderRadius: 9, font: 'inherit', fontSize: 13, fontWeight: 600, color: on ? 'var(--ink)' : 'var(--muted)', transition: 'color .25s' }}
           >
-            {on && <motion.span layoutId={id} transition={{ type: 'spring', stiffness: 500, damping: 38 }} style={{ position: 'absolute', inset: 0, borderRadius: 9, background: 'var(--surface)', boxShadow: 'var(--shadow-sm)' }} />}
+            {slide ? on && <motion.span layoutId={id} transition={{ type: 'spring', stiffness: 500, damping: 38 }} style={{ position: 'absolute', inset: 0, borderRadius: 9, background: 'var(--surface)', boxShadow: 'var(--shadow-sm)' }} />
+              : <span className="seg-thumb" />}
             <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
               {o.label}
               {o.count !== undefined && <span className={`seg-count${on ? ' on' : ''}`}>{o.count}</span>}

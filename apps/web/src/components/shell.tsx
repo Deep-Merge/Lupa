@@ -198,6 +198,13 @@ function TopBar({ me, onMenu, onSearch }: { me: Me; onMenu(): void; onSearch(): 
   const t = useTranslations('common');
   const p = usePrefs();
   const [menu, setMenu] = useState(false);
+  const [scrolled, setScrolled] = useState(false);
+  useEffect(() => {
+    const on = () => setScrolled(window.scrollY > 4);
+    on();
+    window.addEventListener('scroll', on, { passive: true });
+    return () => window.removeEventListener('scroll', on);
+  }, []);
   const router = useRouter();
   const dark = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark';
   const signOut = async () => {
@@ -205,7 +212,7 @@ function TopBar({ me, onMenu, onSearch }: { me: Me; onMenu(): void; onSearch(): 
     router.replace('/login');
   };
   return (
-    <div className="topbar"><div className="topbar-in">
+    <div className={`topbar${scrolled ? ' scrolled' : ''}`}><div className="topbar-in">
       <button className="btn btn-quiet btn-icon lg-hide" onClick={onMenu} aria-label="Menu"><Menu /></button>
       <button onClick={onSearch} className="btn btn-ghost" style={{ justifyContent: 'flex-start', flex: '0 1 340px', color: 'var(--faint)', fontWeight: 400 }}>
         <Search size={16} /><span className="sm-hide" style={{ flex: 1, textAlign: 'left' }}>{t('search')}</span>
@@ -213,11 +220,11 @@ function TopBar({ me, onMenu, onSearch }: { me: Me; onMenu(): void; onSearch(): 
       </button>
       <div style={{ flex: 1 }} />
       <div className="topbar-tools">
-      <div className="sm-hide"><Segmented size="sm" label={t('currency')} value={p.currency} onChange={p.setCurrency} options={[{ value: 'COP', label: 'COP' }, { value: 'USD', label: 'USD' }]} /></div>
+      <div className="sm-hide"><Segmented slide={false} size="sm" label={t('currency')} value={p.currency} onChange={p.setCurrency} options={[{ value: 'COP', label: 'COP' }, { value: 'USD', label: 'USD' }]} /></div>
       <span className="tb-sep sm-hide" />
       <span className="sm-hide"><DateInput required aria-label={t('cutoff')} title={t('cutoff')} value={p.cutoff} onChange={(e) => e.target.value && p.setCutoff(e.target.value)} style={{ width: 150, height: 38, fontSize: 13 }} /></span>
       <span className="tb-sep sm-hide" />
-      <Segmented size="sm" label={t('language')} value={p.locale} onChange={(l) => p.setLocale(l)} options={[{ value: 'es', label: 'ES' }, { value: 'en', label: 'EN' }]} />
+      <Segmented slide={false} size="sm" label={t('language')} value={p.locale} onChange={(l) => p.setLocale(l)} options={[{ value: 'es', label: 'ES' }, { value: 'en', label: 'EN' }]} />
       <button className="btn btn-quiet btn-icon" aria-label={dark ? t('lightMode') : t('darkMode')} title={dark ? t('lightMode') : t('darkMode')} onClick={() => p.setTheme(dark ? 'light' : 'dark')}>
         <AnimatePresence mode="wait" initial={false}>
           <motion.span key={dark ? 'sun' : 'moon'} initial={{ rotate: -90, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }} exit={{ rotate: 90, opacity: 0 }} transition={{ duration: 0.25 }} style={{ display: 'grid' }}>
