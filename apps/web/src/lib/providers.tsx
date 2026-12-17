@@ -32,9 +32,16 @@ interface Prefs {
 const PrefsCtx = createContext<Prefs | null>(null);
 export const usePrefs = () => useContext(PrefsCtx)!;
 
+/** Switches light/dark at once: colour transitions are paused for the swap, so nothing fades across. */
 function applyTheme(t: Theme) {
   const dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  document.documentElement.dataset.theme = dark ? 'dark' : 'light';
+  const root = document.documentElement;
+  const next = dark ? 'dark' : 'light';
+  if (root.dataset.theme === next) return;
+  root.classList.add('theme-flip');
+  root.dataset.theme = next;
+  void root.offsetHeight; // apply the new colours before transitions come back
+  requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-flip')));
 }
 
 /* ───────── Toasts ───────── */
@@ -72,7 +79,7 @@ function Toasts({ items }: { items: Toast[] }) {
 export function Providers({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [locale, setLocaleState] = useState<Locale>('es');
-  const [theme, setThemeState] = useState<Theme>('system');
+  const [theme, setThemeState] = useState<Theme>('light');
   const [currency, setCurrencyState] = useState<Currency>('COP');
   const [cutoff, setCutoffState] = useState(todayBogota());
   const [clientId, setClientIdState] = useState('');

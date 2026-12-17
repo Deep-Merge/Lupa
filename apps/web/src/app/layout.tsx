@@ -25,7 +25,7 @@ export const viewport: Viewport = {
 };
 
 /* Applies the saved theme before the first paint, so dark mode never flashes white. */
-const themeScript = `try{var t=localStorage.getItem('lupa-theme')||'system';var d=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';var l=localStorage.getItem('lupa-locale');if(l)document.documentElement.lang=l==='en'?'en':'es-CO'}catch(e){}`;
+const themeScript = `try{var t=localStorage.getItem('lupa-theme')||'light';var d=t==='dark'||(t==='system'&&matchMedia('(prefers-color-scheme: dark)').matches);document.documentElement.dataset.theme=d?'dark':'light';var l=localStorage.getItem('lupa-locale');if(l)document.documentElement.lang=l==='en'?'en':'es-CO'}catch(e){}`;
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (

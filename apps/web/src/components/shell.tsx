@@ -206,7 +206,8 @@ function TopBar({ me, onMenu, onSearch }: { me: Me; onMenu(): void; onSearch(): 
     return () => window.removeEventListener('scroll', on);
   }, []);
   const router = useRouter();
-  const dark = typeof document !== 'undefined' && document.documentElement.dataset.theme === 'dark';
+  // From the saved choice, not the page: the page only changes after this render, so reading it here lagged one click behind.
+  const dark = p.theme === 'dark' || (p.theme === 'system' && typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   const signOut = async () => {
     await api('/auth/sign-out', { method: 'POST' }).catch(() => {});
     router.replace('/login');
