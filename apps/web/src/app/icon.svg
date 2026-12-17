@@ -1,9 +1,6 @@
-<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 32 32" fill="none">
-  <defs>
-    <linearGradient id="t" x1="4" y1="2" x2="28" y2="30" gradientUnits="userSpaceOnUse"><stop stop-color="#1aa59c"/><stop offset="1" stop-color="#074743"/></linearGradient>
-  </defs>
-  <rect width="32" height="32" rx="9" fill="url(#t)"/>
-  <circle cx="14.2" cy="14.2" r="6.7" stroke="#fff" stroke-width="2.2"/>
-  <path d="M19.2 19.2l4.4 4.4" stroke="#fff" stroke-width="2.8" stroke-linecap="round"/>
-  <path d="M14.2 9.9c.4 2.9.9 3.4 4 4.3-3.1.9-3.6 1.4-4 4.3-.4-2.9-.9-3.4-4-4.3 3.1-.9 3.6-1.4 4-4.3z" fill="#ffd9e4"/>
+<svg xmlns="http://www.w3.org/2000/svg" width="32" height="32" viewBox="0 0 100 100">
+  <defs><linearGradient id="c" x1="0" y1="0" x2="1" y2="1"><stop stop-color="#ffe08a"/><stop offset=".45" stop-color="#f2bd45"/><stop offset="1" stop-color="#d39324"/></linearGradient></defs>
+  <circle cx="50" cy="50" r="50" fill="url(#c)"/>
+  <circle cx="46" cy="46" r="15" fill="none" stroke="#fff" stroke-width="6.5"/>
+  <path d="M57 57l11 11" stroke="#fff" stroke-width="8.5" stroke-linecap="round"/>
 </svg>

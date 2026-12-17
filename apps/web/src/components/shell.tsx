@@ -1,6 +1,6 @@
 'use client';
 
-import { useId, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import useSWR from 'swr';
@@ -17,6 +17,7 @@ import type { Me, ProjectRow } from '@/lib/types';
 import { Segmented, ease } from './ui';
 import { AppSky, SideSky } from './sky';
 import { DateInput } from './date-input';
+import { Coin } from './coin';
 
 const NAV: { group: 'general' | 'money' | 'control' | 'admin'; items: { href: string; area: Area; key: string; icon: typeof LayoutDashboard }[] }[] = [
   { group: 'general', items: [
@@ -38,28 +39,9 @@ const NAV: { group: 'general' | 'money' | 'control' | 'admin'; items: { href: st
   ] },
 ];
 
-/** Lupa's mark: a deep-teal tile holding a fine lens and a four-point star (the insight it finds). */
-export function LogoMark({ size = 30 }: { size?: number }) {
-  const id = useId().replace(/:/g, '');
-  return (
-    <svg width={size} height={size} viewBox="0 0 32 32" fill="none" aria-hidden style={{ flex: 'none', filter: 'drop-shadow(0 4px 10px rgba(6, 60, 57, .35))' }}>
-      <defs>
-        <linearGradient id={`t${id}`} x1="4" y1="2" x2="28" y2="30" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#1aa59c" />
-          <stop offset="1" stopColor="#074743" />
-        </linearGradient>
-        <linearGradient id={`h${id}`} x1="16" y1="0" x2="16" y2="14" gradientUnits="userSpaceOnUse">
-          <stop stopColor="#fff" stopOpacity=".28" />
-          <stop offset="1" stopColor="#fff" stopOpacity="0" />
-        </linearGradient>
-      </defs>
-      <rect width="32" height="32" rx="9" fill={`url(#t${id})`} />
-      <rect x=".5" y=".5" width="31" height="31" rx="8.5" stroke={`url(#h${id})`} />
-      <circle cx="14.2" cy="14.2" r="6.7" stroke="#fff" strokeWidth="2.2" />
-      <path d="M19.2 19.2l4.4 4.4" stroke="#fff" strokeWidth="2.8" strokeLinecap="round" />
-      <path d="M14.2 9.9c.4 2.9.9 3.4 4 4.3-3.1.9-3.6 1.4-4 4.3-.4-2.9-.9-3.4-4-4.3 3.1-.9 3.6-1.4 4-4.3z" fill="#ffd9e4" />
-    </svg>
-  );
+/** Lupa's mark: the flat gold coin (see coin.tsx). */
+export function LogoMark({ size = 30, live = false }: { size?: number; live?: boolean }) {
+  return <Coin size={size} live={live} />;
 }
 
 export function Logo({ light = true, size = 30 }: { light?: boolean; size?: number }) {
