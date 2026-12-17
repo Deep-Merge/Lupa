@@ -35,9 +35,11 @@ export default function AuthLayout({ children }: { children: React.ReactNode }) 
         <motion.div className="sunp-coin" initial={{ opacity: 0, scale: 0.92 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.9, delay: 0.15, ease }}>
           <LogoMark size={150} live />
         </motion.div>
-        <motion.p className="sunp-title" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, delay: 0.25, ease }}>
-          {t('tagline')}
-        </motion.p>
+        <motion.div className="sunp-copy" initial={{ opacity: 0, y: 12 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.8, delay: 0.25, ease }}>
+          <p className="sunp-kicker">{t('heroKicker')}</p>
+          <h2 className="sunp-title"><span>{t('heroA')}</span><span className="sunp-gold">{t('heroB')}</span></h2>
+          <p className="sunp-sub">{t('heroSub')}</p>
+        </motion.div>
       </SunPanel>
     </div>
   );

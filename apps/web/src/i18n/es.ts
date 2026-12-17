@@ -22,6 +22,7 @@ const es = {
   roles: { DIRECTOR: 'Dirección', FINANCE: 'Finanzas', COLLABORATOR: 'Colaborador' },
   auth: {
     welcome: 'Bienvenido a Lupa', tagline: 'El dinero de cada proyecto, claro y en un solo lugar.',
+    heroKicker: 'Finanzas de proyectos', heroA: 'El dinero de sus proyectos,', heroB: 'a plena luz.', heroSub: 'Contratos, cuentas de cobro y pagos. Claros hoy, creciendo mañana.',
     email: 'Correo electrónico', password: 'Contraseña', signIn: 'Ingresar', signingIn: 'Ingresando…', forgot: '¿Olvidó su contraseña?',
     mfaTitle: 'Verificación en dos pasos', mfaText: 'Escriba el código de 6 dígitos de su aplicación de autenticación.', code: 'Código', verify: 'Verificar',
     useRecovery: 'Usar un código de recuperación', useApp: 'Usar la aplicación', recoveryCode: 'Código de recuperación',

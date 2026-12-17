@@ -24,6 +24,7 @@ const en: Messages = {
   roles: { DIRECTOR: 'Management', FINANCE: 'Finance', COLLABORATOR: 'Team member' },
   auth: {
     welcome: 'Welcome to Lupa', tagline: 'Every project’s money, clear and in one place.',
+    heroKicker: 'Project finance', heroA: 'Your projects’ money,', heroB: 'in full light.', heroSub: 'Contracts, invoices and collections. Clear today, growing tomorrow.',
     email: 'Email', password: 'Password', signIn: 'Sign in', signingIn: 'Signing in…', forgot: 'Forgot your password?',
     mfaTitle: 'Two-step verification', mfaText: 'Enter the 6-digit code from your authenticator app.', code: 'Code', verify: 'Verify',
     useRecovery: 'Use a recovery code', useApp: 'Use the app', recoveryCode: 'Recovery code',

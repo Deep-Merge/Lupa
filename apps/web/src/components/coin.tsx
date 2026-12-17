@@ -15,11 +15,11 @@ import { useId } from 'react';
 const W = 112, H = 165;
 const STEM = 'M10 50L1.9 145Q1.4 152.6 8.6 152.7L15 152.8Q21.2 152.9 21.9 146L29.9 51.7Z';
 
-function LensP({ height, live = false }: { height: number; live?: boolean }) {
-  const id = useId().replace(/:/g, '');
+/** The lens "p" drawn into any SVG, in its own 112 × 165 box. */
+function LensBody({ id, live = false }: { id: string; live?: boolean }) {
   const u = (k: string) => `url(#${k}${id})`;
   return (
-    <svg width={(height * W) / H} height={height} viewBox={`0 0 ${W} ${H}`} aria-hidden style={{ display: 'block', overflow: 'visible' }}>
+    <>
       <defs>
         <linearGradient id={`g${id}`} gradientUnits="userSpaceOnUse" x1="14" y1="2" x2="104" y2="150">
           <stop stopColor="#fbe2a0" /><stop offset=".26" stopColor="#eebf55" /><stop offset=".6" stopColor="#d29631" /><stop offset="1" stopColor="#9d6312" />
@@ -46,6 +46,15 @@ function LensP({ height, live = false }: { height: number; live?: boolean }) {
         <path d="M65.4 29.7A21 21 0 0 1 79 41.1" fill="none" stroke="#ffffff" strokeOpacity=".95" strokeWidth="6.5" strokeLinecap="round" />
         <circle cx="81.6" cy="48.2" r="2.8" fill="#ffffff" fillOpacity=".9" />
       </g>
+    </>
+  );
+}
+
+function LensP({ height, live = false }: { height: number; live?: boolean }) {
+  const id = useId().replace(/:/g, '');
+  return (
+    <svg width={(height * W) / H} height={height} viewBox={`0 0 ${W} ${H}`} aria-hidden style={{ display: 'block', overflow: 'visible' }}>
+      <LensBody id={id} live={live} />
     </svg>
   );
 }
@@ -56,17 +65,39 @@ export function LensMark({ size = 30, live = false }: { size?: number; live?: bo
   return <span className="lens-live"><LensP height={size} live /></span>;
 }
 
-/**
- * The wordmark: "Lu", the lens "p", "a". `size` is the font size; the lens sits on the baseline
- * with its ring filling the x-height and its handle as the descender. `light` for dark backgrounds.
+/*
+ * The wordmark, drawn rather than typed, so "L", "u" and "a" are cut from the same geometry as the
+ * lens "p": one bold stroke weight (23 on an x-height of 100), the same ring for the "a" bowl as the
+ * lens, and softly rounded ends like the tip of the p's stem. The letters are a deep lacquered
+ * espresso brown (or warm white with `light`), so the gold "p" is the only colour in the name.
+ * Box: x 0–412, y −42 (top of the L) to 153 (foot of the p); baseline at y 100.
  */
+const L = 'M5.5 -42H17.5Q23 -42 23 -36.5V77H61Q66.5 77 66.5 82.5V94.5Q66.5 100 61 100H5.5Q0 100 0 94.5V-36.5Q0 -42 5.5 -42Z';
+
 export function Wordmark({ size = 26, light = false }: { size?: number; light?: boolean }) {
-  const xh = size * 0.535; // Plus Jakarta Sans x-height at weight 800
+  const id = useId().replace(/:/g, '');
+  const k = (size * 0.56) / 100;
+  const ink = `url(#i${id})`;
   return (
-    <span className="wordmark" style={{ fontSize: size, color: light ? '#fff' : 'var(--ink)' }} aria-label="Lupa" role="img">
-      <span aria-hidden>Lu</span>
-      <span aria-hidden className="wordmark-p" style={{ height: (xh * H) / 100, marginBottom: -(xh * (H - 100)) / 100 }}><LensP height={(xh * H) / 100} /></span>
-      <span aria-hidden>a</span>
-    </span>
+    <svg className="wordmark" role="img" aria-label="Lupa" width={416 * k} height={200 * k} viewBox="-2 -44 416 200" style={{ display: 'block', flex: 'none', overflow: 'visible' }}>
+      <defs>
+        <linearGradient id={`i${id}`} gradientUnits="userSpaceOnUse" x1="0" y1="-42" x2="60" y2="104">
+          {light
+            ? <><stop stopColor="#ffffff" /><stop offset="1" stopColor="#efe3c6" /></>
+            : <><stop stopColor="#6b4a26" /><stop offset=".45" stopColor="#3d2812" /><stop offset="1" stopColor="#1f1408" /></>}
+        </linearGradient>
+      </defs>
+      {/* L */}
+      <path d={L} fill={ink} />
+      {/* u: two stems joined by a round bowl; the right stem runs to the baseline */}
+      <path d="M88 4V56A35 35 0 0 0 158 56V4" fill="none" stroke={ink} strokeWidth="23" />
+      <rect x="146.5" y="0" width="23" height="100" rx="5.5" fill={ink} />
+      <rect x="76.5" y="0" width="23" height="30" rx="5.5" fill={ink} />
+      {/* p: the gold lens */}
+      <g transform="translate(180 0)"><LensBody id={`p${id}`} /></g>
+      {/* a: the lens ring again, in ink, with its stem on the right */}
+      <circle cx="352" cy="50" r="38.5" fill="none" stroke={ink} strokeWidth="23" />
+      <rect x="389" y="0" width="23" height="100" rx="5.5" fill={ink} />
+    </svg>
   );
 }
