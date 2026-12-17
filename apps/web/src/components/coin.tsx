@@ -78,6 +78,7 @@ export function Wordmark({ size = 26, light = false }: { size?: number; light?: 
   const id = useId().replace(/:/g, '');
   const k = (size * 0.56) / 100;
   const ink = `url(#i${id})`;
+  const letters = `l${id}`;
   return (
     <svg className="wordmark" role="img" aria-label="Lupa" width={416 * k} height={200 * k} viewBox="-2 -44 416 200" style={{ display: 'block', flex: 'none', overflow: 'visible' }}>
       <defs>
@@ -86,18 +87,27 @@ export function Wordmark({ size = 26, light = false }: { size?: number; light?: 
             ? <><stop stopColor="#ffffff" /><stop offset="1" stopColor="#efe3c6" /></>
             : <><stop stopColor="#6b4a26" /><stop offset=".45" stopColor="#3d2812" /><stop offset="1" stopColor="#1f1408" /></>}
         </linearGradient>
+        {/* light catching the top of each stroke */}
+        <linearGradient id={`m${id}`} gradientUnits="userSpaceOnUse" x1="0" y1="-42" x2="0" y2="100">
+          <stop stopColor="#fff" stopOpacity=".9" /><stop offset=".2" stopColor="#fff" stopOpacity=".25" /><stop offset=".45" stopColor="#fff" stopOpacity="0" />
+        </linearGradient>
+        <mask id={`s${id}`} maskUnits="userSpaceOnUse" x="-2" y="-44" width="416" height="150"><rect x="-2" y="-44" width="416" height="150" fill={`url(#m${id})`} /></mask>
+        {/* the letters, once; each use paints them in its own colour */}
+        <g id={letters}>
+          <path d={L} stroke="none" />
+          <path d="M88 4V56A35 35 0 0 0 158 56V4" fill="none" strokeWidth="23" />
+          <rect x="146.5" y="0" width="23" height="100" rx="5.5" stroke="none" />
+          <rect x="76.5" y="0" width="23" height="30" rx="5.5" stroke="none" />
+          <circle cx="352" cy="50" r="38.5" fill="none" strokeWidth="23" />
+          <rect x="389" y="0" width="23" height="100" rx="5.5" stroke="none" />
+        </g>
       </defs>
-      {/* L */}
-      <path d={L} fill={ink} />
-      {/* u: two stems joined by a round bowl; the right stem runs to the baseline */}
-      <path d="M88 4V56A35 35 0 0 0 158 56V4" fill="none" stroke={ink} strokeWidth="23" />
-      <rect x="146.5" y="0" width="23" height="100" rx="5.5" fill={ink} />
-      <rect x="76.5" y="0" width="23" height="30" rx="5.5" fill={ink} />
+      {/* depth, body, sheen */}
+      <use href={`#${letters}`} fill={light ? '#000' : '#a77a45'} stroke={light ? '#000' : '#a77a45'} opacity={light ? 0.25 : 0.35} transform="translate(0 2.2)" />
+      <use href={`#${letters}`} fill={ink} stroke={ink} />
+      <use href={`#${letters}`} fill={light ? '#fff' : '#f3d9a8'} stroke={light ? '#fff' : '#f3d9a8'} opacity={light ? 0.35 : 0.42} mask={`url(#s${id})`} />
       {/* p: the gold lens */}
       <g transform="translate(180 0)"><LensBody id={`p${id}`} /></g>
-      {/* a: the lens ring again, in ink, with its stem on the right */}
-      <circle cx="352" cy="50" r="38.5" fill="none" stroke={ink} strokeWidth="23" />
-      <rect x="389" y="0" width="23" height="100" rx="5.5" fill={ink} />
     </svg>
   );
 }

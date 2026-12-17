@@ -1,11 +1,13 @@
 import { Suspense } from 'react';
 import type { Metadata, Viewport } from 'next';
-import { Plus_Jakarta_Sans } from 'next/font/google';
+import { Instrument_Sans, Plus_Jakarta_Sans } from 'next/font/google';
 import { Providers } from '@/lib/providers';
 import './globals.css';
 
 /* One friendly, highly legible family for the whole product: Spanish accents, tabular figures, many weights. */
 const jakarta = Plus_Jakarta_Sans({ variable: '--font-jakarta', subsets: ['latin', 'latin-ext'], display: 'swap' });
+/* A refined display sans, used sparingly for brand headlines such as the sign-in panel. */
+const display = Instrument_Sans({ variable: '--font-display', subsets: ['latin', 'latin-ext'], display: 'swap' });
 
 export const metadata: Metadata = {
   title: { default: 'Lupa', template: '%s · Lupa' },
@@ -27,7 +29,7 @@ const themeScript = `try{var t=localStorage.getItem('lupa-theme')||'system';var 
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (
-    <html lang="es-CO" className={jakarta.variable} suppressHydrationWarning>
+    <html lang="es-CO" className={`${jakarta.variable} ${display.variable}`} suppressHydrationWarning>
       <head>
         <script dangerouslySetInnerHTML={{ __html: themeScript }} />
       </head>
