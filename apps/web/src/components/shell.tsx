@@ -59,7 +59,7 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?(): void }) {
   return (
     <nav aria-label={t('menu')} className="side">
       <SideSky />
-      <div style={{ position: 'relative', padding: '4px 10px 28px' }}><Logo /></div>
+      <div style={{ position: 'relative', padding: '4px 10px 28px' }}><span className="logo-day"><Logo light={false} /></span><span className="logo-night"><Logo /></span></div>
       <div className="thin" style={{ position: 'relative', flex: 1, overflowY: 'auto', display: 'grid', alignContent: 'start', gap: 24 }}>
         {NAV.map((g) => {
           const items = g.items.filter((i) => canView(me.user.role, i.area));
@@ -73,9 +73,9 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?(): void }) {
                   const Icon = i.icon;
                   return (
                     <Link key={i.href} href={i.href} onClick={onNavigate} prefetch className={`side-link${on ? ' on' : ''}`} aria-current={on ? 'page' : undefined}>
-                      {on && <motion.span layoutId={onNavigate ? 'nav-pill-m' : 'nav-pill'} className="side-pill" transition={{ type: 'spring', stiffness: 420, damping: 36 }}><span className="side-star" /></motion.span>}
-                      <Icon size={18} strokeWidth={on ? 2 : 1.8} style={{ position: 'relative' }} />
-                      <span style={{ position: 'relative' }}>{t(i.key)}</span>
+                      {on && <motion.span layoutId={onNavigate ? 'nav-pill-m' : 'nav-pill'} className="side-pill" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
+                      <span className="side-ico"><Icon size={16} strokeWidth={on ? 2.1 : 1.8} /></span>
+                      <span className="side-txt">{t(i.key)}</span>
                     </Link>
                   );
                 })}
@@ -85,10 +85,10 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?(): void }) {
         })}
       </div>
       <Link href="/profile" onClick={onNavigate} className="side-me">
-        <span style={{ width: 36, height: 36, flex: 'none', borderRadius: 11, display: 'grid', placeItems: 'center', background: 'linear-gradient(135deg, #5fd0c7, #0a6e6a)', boxShadow: '0 0 0 1px rgba(255,255,255,.12) inset, 0 6px 16px -6px rgba(95,208,199,.5)', color: '#fff', fontWeight: 700, fontSize: 13 }}>{initials(me.user.name)}</span>
+        <span className="side-avatar">{initials(me.user.name)}</span>
         <span style={{ minWidth: 0 }}>
-          <span style={{ display: 'block', fontSize: 14, fontWeight: 600, color: '#fff', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{me.user.name}</span>
-          <span style={{ display: 'block', fontSize: 12.5, color: 'var(--side-mut)' }}>{tr(me.user.role)}</span>
+          <span style={{ display: 'block', fontSize: 14, fontWeight: 600, color: 'var(--side-strong)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{me.user.name}</span>
+          <span className="side-role">{tr(me.user.role)}</span>
         </span>
       </Link>
     </nav>
@@ -203,7 +203,7 @@ function TopBar({ me, onMenu, onSearch }: { me: Me; onMenu(): void; onSearch(): 
     router.replace('/login');
   };
   return (
-    <div style={{ position: 'sticky', top: 0, zIndex: 30, display: 'flex', alignItems: 'center', gap: 10, height: 68, padding: '0 clamp(16px, 3vw, 36px)', background: 'color-mix(in srgb, var(--bg) 82%, transparent)', backdropFilter: 'blur(14px) saturate(1.3)', WebkitBackdropFilter: 'blur(14px) saturate(1.3)', borderBottom: '1px solid var(--line)' }}>
+    <div className="topbar">
       <button className="btn btn-quiet btn-icon lg-hide" onClick={onMenu} aria-label="Menu"><Menu /></button>
       <button onClick={onSearch} className="btn btn-ghost" style={{ justifyContent: 'flex-start', flex: '0 1 340px', color: 'var(--faint)', fontWeight: 400 }}>
         <Search size={16} /><span className="sm-hide" style={{ flex: 1, textAlign: 'left' }}>{t('search')}</span>
@@ -222,7 +222,7 @@ function TopBar({ me, onMenu, onSearch }: { me: Me; onMenu(): void; onSearch(): 
       </button>
       <div style={{ position: 'relative' }}>
         <button className="btn btn-quiet" onClick={() => setMenu((m) => !m)} aria-expanded={menu} style={{ padding: '0 8px' }}>
-          <span style={{ width: 32, height: 32, borderRadius: 10, display: 'grid', placeItems: 'center', background: 'var(--teal)', color: '#fff', fontWeight: 700, fontSize: 12 }}>{initials(me.user.name)}</span>
+          <span style={{ width: 32, height: 32, borderRadius: 10, display: 'grid', placeItems: 'center', background: 'linear-gradient(135deg, #e2b35c, #9c6026)', color: '#fff', fontWeight: 700, fontSize: 12 }}>{initials(me.user.name)}</span>
           <ChevronDown size={14} />
         </button>
         <AnimatePresence>
@@ -284,9 +284,9 @@ export function AppShell({ children }: { children: ReactNode }) {
       <AnimatePresence>
         {drawer && (
           <div style={{ position: 'fixed', inset: 0, zIndex: 50 }} className="lg-hide">
-            <motion.div onClick={() => setDrawer(false)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={{ position: 'absolute', inset: 0, background: 'rgba(4,20,19,.5)' }} />
+            <motion.div onClick={() => setDrawer(false)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={{ position: 'absolute', inset: 0, background: 'rgba(28,20,8,.42)' }} />
             <motion.div initial={{ x: -300 }} animate={{ x: 0 }} exit={{ x: -300 }} transition={{ type: 'spring', stiffness: 360, damping: 36 }} style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: 280 }}>
-              <button onClick={() => setDrawer(false)} className="btn btn-quiet btn-icon" aria-label="Close" style={{ position: 'absolute', right: 8, top: 14, zIndex: 2, color: '#fff' }}><X /></button>
+              <button onClick={() => setDrawer(false)} className="btn btn-quiet btn-icon" aria-label="Close" style={{ position: 'absolute', right: 8, top: 14, zIndex: 2, color: 'var(--side-ink)' }}><X /></button>
               <Sidebar me={me} onNavigate={() => setDrawer(false)} />
             </motion.div>
           </div>

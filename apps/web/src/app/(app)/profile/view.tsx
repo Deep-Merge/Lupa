@@ -95,7 +95,7 @@ function Mfa({ enabled, onChange }: { enabled: boolean; onChange(): void }) {
 
   const start = () => f.submit(async () => {
     const r = await api<{ secret: string; uri: string }>('/auth/mfa/enroll', { method: 'POST' });
-    const qr = await QRCode.toDataURL(r.uri, { margin: 1, width: 220, color: { dark: '#062f2e', light: '#ffffff' } });
+    const qr = await QRCode.toDataURL(r.uri, { margin: 1, width: 220, color: { dark: '#2b1c06', light: '#ffffff' } });
     setEnroll({ secret: r.secret, qr });
     f.set('code', '');
     setStep('scan');

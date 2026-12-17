@@ -57,8 +57,8 @@ export function FlowChart({ data, labelIn, labelOut, fmt, month }: {
         <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }}
           style={{ position: 'absolute', top: 0, left: Math.min(Math.max(0, step * hover + step / 2 - 90), w - 180), width: 180, padding: '10px 12px', borderRadius: 12, background: 'var(--ink)', color: 'var(--bg)', fontSize: 13, boxShadow: 'var(--shadow-lg)', pointerEvents: 'none' }}>
           <div style={{ fontWeight: 600, marginBottom: 6, textTransform: 'capitalize' }}>{month(data[hover].month)}</div>
-          <Row c="#4fc3bb" k={labelIn} v={fmt(Number(data[hover].in))} />
-          <Row c="#ee88a7" k={labelOut} v={fmt(Number(data[hover].out))} />
+          <Row c="var(--teal)" k={labelIn} v={fmt(Number(data[hover].in))} />
+          <Row c="var(--berry)" k={labelOut} v={fmt(Number(data[hover].out))} />
         </motion.div>
       )}
     </div>
@@ -78,7 +78,7 @@ function Row({ c, k, v }: { c: string; k: string; v: string }) {
 export function SplitBar({ parts, height = 10 }: { parts: { value: number; color: string; label: string }[]; height?: number }) {
   const total = parts.reduce((a, p) => a + p.value, 0) || 1;
   return (
-    <div style={{ display: 'flex', height, borderRadius: 99, overflow: 'hidden', background: 'rgba(255,255,255,0.12)', gap: 2 }} role="img" aria-label={parts.map((p) => p.label).join(', ')}>
+    <div style={{ display: 'flex', height, borderRadius: 99, overflow: 'hidden', background: 'var(--hero-track, rgba(255,255,255,0.12))', gap: 2 }} role="img" aria-label={parts.map((p) => p.label).join(', ')}>
       {parts.map((p, i) => (
         <motion.i key={i} initial={{ width: 0 }} animate={{ width: `${(p.value / total) * 100}%` }} transition={{ duration: 1, delay: 0.25 + i * 0.1, ease }}
           style={{ display: 'block', height: '100%', background: p.color }} />

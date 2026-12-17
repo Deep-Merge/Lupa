@@ -52,6 +52,9 @@ export default function Dashboard() {
   );
 }
 
+/** Hero split colours: alert red, warm bronze, and pale sunlight for what is still to bill. */
+const HERO = { overdue: 'var(--hero-over)', current: 'var(--hero-current)', toBill: 'var(--hero-bill)' };
+
 function MoneyDashboard({ data }: { data: DashboardData }) {
   const t = useTranslations('dashboard');
   const tc = useTranslations('common');
@@ -70,24 +73,25 @@ function MoneyDashboard({ data }: { data: DashboardData }) {
       <div className="grid-2">
         <Item>
           <div className="card hero-card">
+            <span className="hero-light" aria-hidden /><span className="hero-pane" aria-hidden />
             <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
-              <span style={{ fontSize: 14, color: '#cfe8e3' }}>{t('receivable')}</span>
-              <span className="badge plain" style={{ background: 'rgba(255,255,255,.12)', color: '#fff' }}>{c}</span>
+              <span className="hero-k">{t('receivable')}</span>
+              <span className="hero-badge">{c}</span>
             </div>
-            <div className="serif" style={{ fontSize: 'clamp(36px, 4.2vw, 54px)', lineHeight: 1, margin: '18px 0 26px', color: '#fff' }}>
+            <div className="hero-fig num">
               <Counter value={n(m.receivable) + n(m.toBill)} format={compact} />
             </div>
             <div style={{ flex: 1 }} />
             <SplitBar height={12} parts={[
-              { value: n(m.overdue), color: '#ee88a7', label: t('overdue') },
-              { value: n(m.current), color: '#4fc3bb', label: t('current') },
-              { value: n(m.toBill), color: '#d6ebe7', label: t('toBill') },
+              { value: n(m.overdue), color: HERO.overdue, label: t('overdue') },
+              { value: n(m.current), color: HERO.current, label: t('current') },
+              { value: n(m.toBill), color: HERO.toBill, label: t('toBill') },
             ]} />
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(3, minmax(0, 1fr))', gap: 12, marginTop: 18 }}>
-              {[[t('overdue'), m.overdue, '#ee88a7'], [t('current'), m.current, '#4fc3bb'], [t('toBill'), m.toBill, '#d6ebe7']].map(([k, v, col]) => (
+              {[[t('overdue'), m.overdue, HERO.overdue], [t('current'), m.current, HERO.current], [t('toBill'), m.toBill, HERO.toBill]].map(([k, v, col]) => (
                 <div key={k}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13, color: '#cfe8e3' }}><Dot c={col} />{k}</div>
-                  <div className="num" style={{ fontSize: 'clamp(16px, 1.6vw, 20px)', fontWeight: 600, color: '#fff', marginTop: 4 }}>{compact(n(v))}</div>
+                  <div className="hero-legend" style={{ display: 'flex', alignItems: 'center', gap: 7 }}><Dot c={col} />{k}</div>
+                  <div className="num hero-val">{compact(n(v))}</div>
                 </div>
               ))}
             </div>
@@ -179,7 +183,7 @@ function Kpi({ label, value, fmt, foot, progress }: { label: string; value: numb
   return (
     <Item>
       <div className="card card-pad lift kpi" style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 10 }}>
-        <span style={{ fontSize: 13.5, color: 'var(--muted)' }}>{label}</span>
+        <span className="kpi-k">{label}</span>
         <span className="kpi-val"><Counter value={value} format={fmt} /></span>
         {progress !== undefined && <Progress value={progress} />}
         {foot && <span style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 'auto' }}>{foot}</span>}

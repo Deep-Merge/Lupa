@@ -213,7 +213,7 @@ export function Dialog({ open, onClose, title, children, footer }: { open: boole
     <AnimatePresence>
       {open && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 70, display: 'grid', placeItems: 'center', padding: 16 }}>
-          <motion.div onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={{ position: 'absolute', inset: 0, background: 'rgba(4, 20, 19, 0.45)', backdropFilter: 'blur(3px)' }} />
+          <motion.div onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={{ position: 'absolute', inset: 0, background: 'rgba(28, 20, 8, 0.42)', backdropFilter: 'blur(3px)' }} />
           <motion.div role="dialog" aria-modal="true" initial={{ opacity: 0, scale: 0.96, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.98 }} transition={{ type: 'spring', stiffness: 420, damping: 34 }}
             className="card" style={{ position: 'relative', width: 'min(460px, 100%)', padding: 26, boxShadow: 'var(--shadow-lg)' }}>
             <h2 className="serif" style={{ margin: '0 0 12px', fontSize: 20 }}>{title}</h2>

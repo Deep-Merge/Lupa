@@ -1,77 +1,40 @@
-'use client';
-
-import { useEffect, useRef } from 'react';
+import { useId } from 'react';
 
 /*
- * The sign-in night sky, carried quietly into the app.
- * Stars are painted once on a canvas (repainted only when the size settles) and a
- * handful twinkle as tiny compositor layers, so nothing repaints the page per frame.
+ * Quiet backgrounds that carry the sign-in sunlight into the app: soft warm glows and,
+ * in the sidebar, a little dawn with drifting leaf shadows. Blur is baked into the drawing
+ * and the only motion is a slow transform, so they cost almost nothing while working.
  */
 
-const TINTS = ['255,255,255', '255,255,255', '222,244,240', '196,238,232', '255,220,230'];
-const rand = (a: number, b: number) => a + Math.random() * (b - a);
-
-function paint(canvas: HTMLCanvasElement, perStar: number, max: number, alpha: [number, number]) {
-  const dpr = Math.min(2, devicePixelRatio || 1);
-  const w = canvas.clientWidth, h = canvas.clientHeight;
-  if (!w || !h) return;
-  canvas.width = Math.round(w * dpr); canvas.height = Math.round(h * dpr);
-  const g = canvas.getContext('2d')!;
-  g.setTransform(dpr, 0, 0, dpr, 0, 0);
-  g.clearRect(0, 0, w, h);
-  const n = Math.min(max, Math.round((w * h) / perStar));
-  for (let i = 0; i < n; i++) {
-    const near = Math.random() < 0.1;
-    g.beginPath();
-    g.arc(Math.random() * w, Math.random() * h, near ? rand(0.7, 1.05) : rand(0.3, 0.65), 0, Math.PI * 2);
-    g.fillStyle = `rgba(${TINTS[(Math.random() * TINTS.length) | 0]},${near ? rand(alpha[1] * 0.7, alpha[1]) : rand(alpha[0], alpha[1] * 0.6)})`;
-    g.fill();
-  }
-}
-
-function useStars(perStar: number, max: number, alpha: [number, number], twinkles: number) {
-  const canvas = useRef<HTMLCanvasElement>(null);
-  const box = useRef<HTMLDivElement>(null);
-  useEffect(() => {
-    const c = canvas.current!, b = box.current;
-    paint(c, perStar, max, alpha);
-    let t: ReturnType<typeof setTimeout> | undefined;
-    const ro = new ResizeObserver(() => { clearTimeout(t); t = setTimeout(() => paint(c, perStar, max, alpha), 150); });
-    ro.observe(c);
-    const made: HTMLElement[] = [];
-    if (b) {
-      for (let i = 0; i < twinkles; i++) {
-        const s = document.createElement('span');
-        s.className = 'tw';
-        const size = rand(1.4, 2.6);
-        s.style.cssText = `left:${rand(4, 96)}%;top:${rand(3, 97)}%;width:${size}px;height:${size}px;--twd:${rand(2.6, 5.5)}s;--tdl:${-rand(0, 5)}s;--lo:${rand(0.1, 0.3)}`;
-        b.appendChild(s);
-        made.push(s);
-      }
-    }
-    return () => { ro.disconnect(); clearTimeout(t); made.forEach((s) => s.remove()); };
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- painted once per mount; the inputs are constants
-  }, []);
-  return { canvas, box };
-}
-
-/** Behind the sidebar: deep night with a soft teal glow under the logo. No stars: the sky stays in the page. */
+/** Behind the sidebar: afternoon light above the logo, leaf shadows across it, and a fine gold edge. */
 export function SideSky() {
+  const id = useId().replace(/:/g, '');
   return (
     <div className="side-sky" aria-hidden>
-      <span className="side-glow-a" /><span className="side-glow-b" />
+      <span className="side-dawn" />
+      <span className="side-leaves">
+        <svg viewBox="0 0 400 300" preserveAspectRatio="xMaxYMin slice">
+          <defs><filter id={`sl${id}`} x="-20%" y="-20%" width="140%" height="140%"><feGaussianBlur stdDeviation="6" /></filter></defs>
+          <g fill="#4a3210" filter={`url(#sl${id})`}>
+            <path d="M430 30 C 330 50, 260 90, 200 170" stroke="#4a3210" strokeWidth="5" fill="none" />
+            <path d="M350 52 c -30 -40 -80 -40 -95 -10 c 30 30 70 34 95 10z" />
+            <path d="M300 82 c -10 -55 -60 -75 -85 -55 c 10 40 50 62 85 55z" />
+            <path d="M262 122 c -40 -28 -90 -12 -95 18 c 38 14 78 8 95 -18z" />
+            <path d="M318 70 c 6 50 -22 88 -55 92 c -6 -38 18 -78 55 -92z" />
+            <path d="M390 40 c 4 -46 42 -66 70 -54 c -8 34 -38 54 -70 54z" />
+          </g>
+        </svg>
+      </span>
       <span className="side-edge" />
     </div>
   );
 }
 
-/** Behind every page: soft aurora glows; in dark mode a faint, still star field as well. */
+/** Behind every page: two broad, warm glows on cream paper (deep espresso at night). */
 export function AppSky() {
-  const { canvas } = useStars(5200, 500, [0.06, 0.45], 0);
   return (
     <div className="app-sky" aria-hidden>
-      <span className="aurora aurora-a" /><span className="aurora aurora-b" /><span className="aurora aurora-c" />
-      <canvas ref={canvas} />
+      <span className="aurora aurora-a" /><span className="aurora aurora-b" />
     </div>
   );
 }
