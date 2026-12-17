@@ -32,16 +32,31 @@ interface Prefs {
 const PrefsCtx = createContext<Prefs | null>(null);
 export const usePrefs = () => useContext(PrefsCtx)!;
 
-/** Switches light/dark at once: colour transitions are paused for the swap, so nothing fades across. */
-function applyTheme(t: Theme) {
+/** The theme a running transition is switching to; other calls leave the page alone until it is done. */
+let pending: string | null = null;
+
+/**
+ * Switches light/dark as one soft cross-fade of the whole page (View Transitions): the browser
+ * fades between still pictures of the page before and after, so nothing re-renders while it
+ * plays and it stays smooth without a graphics card. Timing lives in globals.css. Colour
+ * transitions are paused for the swap so the new picture is final. Instant on load, for reduced
+ * motion, and where unsupported.
+ */
+function applyTheme(t: Theme, animate = false) {
   const dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   const root = document.documentElement;
   const next = dark ? 'dark' : 'light';
-  if (root.dataset.theme === next) return;
-  root.classList.add('theme-flip');
-  root.dataset.theme = next;
-  void root.offsetHeight; // apply the new colours before transitions come back
-  requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-flip')));
+  if (pending === next || (pending === null && root.dataset.theme === next)) return;
+  const swap = () => { root.classList.add('theme-flip'); root.dataset.theme = next; void root.offsetHeight; };
+  const done = () => { pending = null; requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-flip'))); };
+  const vt = (document as Document & { startViewTransition?(cb: () => void): { finished: Promise<void> } }).startViewTransition;
+  if (animate && vt && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
+    pending = next;
+    vt.call(document, swap).finished.finally(done);
+  } else {
+    swap();
+    done();
+  }
 }
 
 /* ───────── Toasts ───────── */
@@ -124,7 +139,7 @@ export function Providers({ children }: { children: ReactNode }) {
 
   const prefs = useMemo<Prefs>(() => ({
     locale, setLocale,
-    theme, setTheme: (t) => { setThemeState(t); write('lupa-theme', t); },
+    theme, setTheme: (t) => { applyTheme(t, true); setThemeState(t); write('lupa-theme', t); },
     currency, setCurrency: (c) => { setCurrencyState(c); write('lupa-currency', c); },
     cutoff, setCutoff: setCutoffState,
     clientId, setClientId: setClientIdState,
