@@ -14,7 +14,7 @@ import path from 'node:path';
 import { documentVersions, documents } from '../db/schema.js';
 import type { CompanyScope } from '@lupa/core';
 import { Area, AuditService, InScope, type AuthUser, type Db, fail, notFound } from '../common/common.js';
-import { DayStr, LedgerService } from '../common/ledger.js';
+import { DayStr, LedgerService, patchOf } from '../common/ledger.js';
 
 const ALLOWED = new Set([
   'application/pdf', 'image/png', 'image/jpeg', 'image/webp',
@@ -62,7 +62,7 @@ export class DocumentsController {
   }
 
   @Patch(':id')
-  async edit(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: DocIn.omit({ projectId: true }).partial() }) b: Partial<z.infer<typeof DocIn>>) {
+  async edit(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: patchOf(DocIn.omit({ projectId: true })) }) b: Partial<z.infer<typeof DocIn>>) {
     const [cur] = await this.db.select().from(documents).where(eq(documents.id, id));
     if (!cur) throw notFound();
     const companyId = await this.assertProject(u, scope, cur.projectId);

@@ -1,18 +1,19 @@
 'use client';
 
-import { useEffect, useMemo, useState } from 'react';
+import { useMemo, useState } from 'react';
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import useSWR from 'swr';
 import { AnimatePresence, motion } from 'motion/react';
 import { useTranslations } from 'next-intl';
-import { FileSignature, LayoutGrid, List, Plus, Search, X } from 'lucide-react';
+import { Activity, Coins, FileSignature, FolderKanban, LayoutGrid, List, Plus, Scale, Search, X } from 'lucide-react';
 import { canWrite, seesMoney } from '@lupa/core';
 import { useFmt } from '@/lib/providers';
-import type { ContractRow, ProjectRow, ProjectStatus, Risk } from '@/lib/types';
+import type { ContractRow, IndicatorKey, ProjectRow, ProjectStatus, Risk } from '@/lib/types';
+import { IND_KEYS, IndicatorCell, IndicatorDialog } from '@/components/indicators';
 import { useMe } from '@/components/shell';
 import { ProjectDrawer } from '@/components/project-form';
-import { Badge, DataTable, Empty, ErrorState, Item, LoadingCards, PageHeader, Progress, RiskBadge, Segmented, Stagger } from '@/components/ui';
+import { Badge, DataTable, Empty, ErrorState, IndicatorTrack, Item, KpiCard, LoadingCards, PageHeader, RiskBadge, Segmented, Stagger } from '@/components/ui';
 import { CompanyTag } from '@/components/company';
 
 const STATUS: ProjectStatus[] = ['ACTIVE', 'PLANNING', 'PAUSED', 'CLOSED'];
@@ -38,7 +39,8 @@ export default function Projects() {
   const { data: contracts } = useSWR<ContractRow[]>(contractId || newFor ? '/contracts' : null);
   const contract = contracts?.find((c) => c.id === contractId) ?? null;
   const presetK = contracts?.find((c) => c.id === newFor) ?? null;
-  useEffect(() => { if (presetK) setCreating(true); }, [presetK]);
+  const [presetSeen, setPresetSeen] = useState<string | null>(null);
+  if (presetK && presetSeen !== presetK.id) { setPresetSeen(presetK.id); setCreating(true); }
   const clearContract = () => { setContractId(null); history.replaceState(null, '', '/projects'); };
 
   const rows = useMemo(() => {
@@ -47,12 +49,24 @@ export default function Projects() {
   }, [data, status, q, contractId]);
 
   const statusTone: Record<ProjectStatus, string> = { ACTIVE: 'teal', PLANNING: 'plain', PAUSED: 'amber', CLOSED: 'plain' };
+  const [ind, setInd] = useState<{ p: ProjectRow; k: IndicatorKey } | null>(null);
+  const keys = IND_KEYS.filter((k) => money || k === 'operational' || k === 'contractual');
+  const cop = (data ?? []).filter((p) => p.currency === 'COP');
+  const sumOf = (f: (p: ProjectRow) => string | undefined) => cop.reduce((a, p) => a + Number(f(p) ?? 0), 0);
 
   return (
     <>
       <PageHeader title={t('title')} sub={t('subtitle')}
         actions={me && canWrite(me.user.role, 'projects') && <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={16} />{t('new')}</button>} />
 
+      {data && (
+        <Stagger className="grid-kpi" style={{ marginBottom: 20 }}>
+          <Item><KpiCard main label={t('kpiProjects')} icon={FolderKanban} value={<span className="num">{data.length}</span>} /></Item>
+          <Item><KpiCard label={t('kpiInProgress')} icon={Activity} value={<span className="num">{data.filter((p) => p.status === 'ACTIVE').length}</span>} /></Item>
+          {money && <Item><KpiCard label={t('kpiContracted')} icon={Scale} value={<span className="num">{fmt.compact(sumOf((p) => p.amount), 'COP')}</span>} /></Item>}
+          {money && <Item><KpiCard label={t('kpiReceivable')} icon={Coins} value={<span className="num">{fmt.compact(sumOf((p) => p.receivable), 'COP')}</span>} /></Item>}
+        </Stagger>
+      )}
       <div style={{ display: 'flex', gap: 12, flexWrap: 'wrap', alignItems: 'center', marginBottom: 20 }}>
         <div style={{ position: 'relative', flex: '1 1 240px', maxWidth: 360 }}>
           <Search size={16} style={{ position: 'absolute', left: 13, top: 14, color: 'var(--faint)' }} />
@@ -78,7 +92,6 @@ export default function Projects() {
               rows.length === 0 ? <div className="card"><Empty text={q ? tc('noResults') : tc('empty')} /></div> : (
                 <Stagger key={status + q} style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 320px), 1fr))' }}>
                   {rows.map((p) => {
-                    const collected = money && Number(p.amount) > 0 ? Math.round((Number(p.applied ?? 0) / Number(p.amount)) * 100) : null;
                     return (
                       <Item key={p.id}>
                         <Link href={`/projects/${p.id}`} className="card card-pad lift plain" style={{ display: 'grid', gap: 16, height: '100%' }}>
@@ -96,12 +109,14 @@ export default function Projects() {
                               <div><div style={{ fontSize: 12, color: 'var(--muted)' }}>{t('pending')}</div><div className="num" style={{ fontWeight: 650, fontSize: 17, color: Number(p.overdue) > 0 ? 'var(--berry)' : undefined }}>{fmt.compact(p.receivable, p.currency)}</div></div>
                             </div>
                           )}
-                          <div style={{ display: 'grid', gap: 8, marginTop: 'auto' }}>
-                            <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 12.5, color: 'var(--muted)' }}>
-                              <span>{t('progress')} <b className="num" style={{ color: 'var(--ink)' }}>{p.progress}%</b></span>
-                              {collected !== null && <span>{t('collected')} <b className="num" style={{ color: 'var(--ink)' }}>{collected}%</b></span>}
-                            </div>
-                            <Progress value={p.progress} />
+                          <div style={{ display: 'grid', gap: 9, marginTop: 'auto' }}>
+                            {keys.map((k) => (
+                              <div key={k} style={{ display: 'grid', gridTemplateColumns: '1fr auto', gap: '4px 10px', alignItems: 'center', fontSize: 12.5 }}>
+                                <span style={{ color: 'var(--muted)' }}>{t(`ind.${k}`)}</span>
+                                <IndicatorCell k={k} ind={p.indicators?.[k]} bar={false} onOpen={() => setInd({ p, k })} />
+                                <div style={{ gridColumn: '1 / -1' }}><IndicatorTrack value={p.indicators?.[k]?.value ?? null} over={p.indicators?.[k]?.over} /></div>
+                              </div>
+                            ))}
                           </div>
                         </Link>
                       </Item>
@@ -114,10 +129,13 @@ export default function Projects() {
                 cols={[
                   { key: 'name', label: tc('project'), sort: (p) => p.name, render: (p) => <div><div style={{ fontWeight: 600 }}>{p.name}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}><CompanyTag id={p.companyId} />{p.code} · {p.clientName}</div></div> },
                   { key: 'status', label: tc('status'), sort: (p) => p.status, render: (p) => <Badge value={statusTone[p.status]} label={ts(p.status)} /> },
-                  { key: 'progress', label: t('progress'), width: 150, sort: (p) => p.progress, render: (p) => <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><div style={{ flex: 1 }}><Progress value={p.progress} /></div><span className="num" style={{ fontSize: 12.5, width: 32 }}>{p.progress}%</span></div> },
+                  ...keys.map((k) => ({
+                    key: k, label: t(`ind.${k}`), width: 118, sort: (p: ProjectRow) => p.indicators?.[k]?.value ?? -1,
+                    render: (p: ProjectRow) => <IndicatorCell k={k} ind={p.indicators?.[k]} onOpen={() => setInd({ p, k })} />,
+                  })),
                   ...(money ? [
-                    { key: 'amount', label: t('value'), align: 'r' as const, sort: (p: ProjectRow) => Number(p.amount), render: (p: ProjectRow) => <span className="num">{fmt.money(p.amount, p.currency)}</span> },
-                    { key: 'rec', label: t('pending'), align: 'r' as const, sort: (p: ProjectRow) => Number(p.receivable), render: (p: ProjectRow) => <span className="num" style={{ fontWeight: 600, color: Number(p.overdue) > 0 ? 'var(--berry)' : undefined }}>{fmt.money(p.receivable, p.currency)}</span> },
+                    { key: 'amount', label: t('value'), align: 'r' as const, hideSm: true, sort: (p: ProjectRow) => Number(p.amount), render: (p: ProjectRow) => <span className="num">{fmt.compact(p.amount, p.currency)}</span> },
+                    { key: 'rec', label: t('pending'), align: 'r' as const, hideSm: true, sort: (p: ProjectRow) => Number(p.receivable), render: (p: ProjectRow) => <span className="num" style={{ fontWeight: 600, color: Number(p.overdue) > 0 ? 'var(--berry)' : undefined }}>{fmt.compact(p.receivable, p.currency)}</span> },
                   ] : []),
                   { key: 'risk', label: t('risk'), sort: (p) => ['LOW', 'MEDIUM', 'HIGH'].indexOf(p.risk), render: (p) => <RiskBadge risk={p.risk} /> },
                 ]} />
@@ -125,6 +143,7 @@ export default function Projects() {
           </motion.div>
         </AnimatePresence>
       )}
+      <IndicatorDialog open={!!ind} onClose={() => setInd(null)} k={ind?.k ?? null} ind={ind ? ind.p.indicators?.[ind.k] : null} projectId={ind?.p.id ?? ''} projectName={ind?.p.name} currency={ind?.p.currency ?? 'COP'} />
       <ProjectDrawer open={creating} onClose={() => { setCreating(false); if (newFor) history.replaceState(null, '', '/projects'); }}
         preset={presetK ? { clientId: presetK.clientId, contractId: presetK.id, currency: presetK.currency, name: presetK.name } : undefined}
         onDone={(id) => { mutate(); router.push(`/projects/${id}`); }} />

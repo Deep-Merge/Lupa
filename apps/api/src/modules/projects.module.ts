@@ -3,15 +3,23 @@ import { InjectDrizzle } from '@nestjs/drizzle';
 import { CurrentUser } from '@nestjs/authentication';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { D, canCreateProjects, checkProjectAllocation, inCompany, metrics, seesMoney, sum, type CompanyScope } from '@lupa/core';
+import { D, PROJECT_ROLES, canCreateProjects, checkMember, checkMemberRemoval, checkProjectAllocation, inCompany, metrics, seesMoney, sum, type CompanyScope } from '@lupa/core';
 import {
-  billSupports, bills, clients, contracts, documentVersions, documents, expenses, instalments, payments, projectMembers, projects, teamMembers, users,
+  billSupports, bills, clients, contracts, documentVersions, documents, expenses, instalments, payments, projectMembers, projects, tasks, teamMembers, users,
 } from '../db/schema.js';
 import {
   Area, AuditService, InScope, type AuthUser, type Db, fail, inScope, notFound, RuleException, todayBogota, uniqueViolation,
 } from '../common/common.js';
 import { activeCompany, clientInScope } from './clients.module.js';
-import { Cur, DayStr, LedgerService, Money, hideMoney, withState } from '../common/ledger.js';
+import { Cur, DayStr, LedgerService, Money, hideMoney, withState, patchOf } from '../common/ledger.js';
+import { loadIndicators } from './ops.module.js';
+
+const MemberIn = z.object({
+  userId: z.uuid(),
+  role: z.enum(PROJECT_ROLES).default('OTHER'),
+  roleLabel: z.string().trim().max(60).nullish(),
+  dedication: z.number().int().min(0).max(100).default(100),
+});
 
 const ProjectIn = z.object({
   clientId: z.uuid(),
@@ -46,6 +54,7 @@ export class ProjectsController {
     const l = await this.ledger.load({ projectIds: visible ?? undefined, companies: scope });
     const names = await this.db.select({ id: clients.id, name: clients.name }).from(clients).where(inScope(clients.companyId, scope));
     const leads = await this.db.select({ id: users.id, name: users.name }).from(users);
+    const ind = await loadIndicators(this.db, l, cutoff, seesMoney(u.role));
     const nameOf = (rows: { id: string; name: string }[], id: string | null) => rows.find((r) => r.id === id)?.name ?? null;
     return l.projectRows
       .sort((a, b) => a.name.localeCompare(b.name))
@@ -56,6 +65,7 @@ export class ProjectsController {
           clientName: nameOf(names, p.clientId),
           leadName: nameOf(leads, p.leadId),
           received: m.received, receivable: m.receivable, overdue: m.overdue, billed: m.billed, cost: m.cost, applied: m.applied,
+          paidOut: m.paidOut, indicators: ind.get(p.id),
         }, u);
       });
   }
@@ -76,13 +86,16 @@ export class ProjectsController {
     const [docs, versions, members] = await Promise.all([
       this.db.select().from(documents).where(eq(documents.projectId, id)).orderBy(asc(documents.kind), asc(documents.name)),
       this.db.select().from(documentVersions).innerJoin(documents, eq(documents.id, documentVersions.documentId)).where(eq(documents.projectId, id)).orderBy(desc(documentVersions.version)),
-      this.db.select({ id: users.id, name: users.name, role: users.role }).from(projectMembers).innerJoin(users, eq(users.id, projectMembers.userId)).where(eq(projectMembers.projectId, id)),
+      this.db.select({ id: users.id, name: users.name, role: users.role, projectRole: projectMembers.role, roleLabel: projectMembers.roleLabel, dedication: projectMembers.dedication, active: projectMembers.active, addedAt: projectMembers.addedAt })
+        .from(projectMembers).innerJoin(users, eq(users.id, projectMembers.userId)).where(eq(projectMembers.projectId, id)).orderBy(desc(projectMembers.active), asc(users.name)),
     ]);
+    const indL = await this.ledger.load({ projectIds: [id] });
+    const indicators = (await loadIndicators(this.db, indL, cutoff, seesMoney(u.role))).get(id);
     const documentsOut = docs.map((d) => ({ ...d, versions: versions.filter((v) => v.document_versions.documentId === d.id).map((v) => v.document_versions) }));
-    const base = { ...row.p, clientName: row.clientName, contractCode: row.contractCode, contractName: row.contractName, leadName: row.leadName, members, documents: documentsOut };
+    const base = { ...row.p, cutoff, clientName: row.clientName, contractCode: row.contractCode, contractName: row.contractName, leadName: row.leadName, members, documents: documentsOut, indicators };
     if (!seesMoney(u.role)) return hideMoney(base, u);
 
-    const l = await this.ledger.load({ projectIds: [id] });
+    const l = indL;
     const [bs, supports, ex, team] = await Promise.all([
       this.db.select().from(bills).where(eq(bills.projectId, id)).orderBy(asc(bills.issueDate)),
       this.db.select().from(billSupports).innerJoin(bills, eq(bills.id, billSupports.billId)).where(eq(bills.projectId, id)),
@@ -108,6 +121,8 @@ export class ProjectsController {
       const [c] = await this.db.select().from(contracts).where(eq(contracts.id, next.contractId));
       if (!c || c.companyId !== companyId) fail('contractMismatch');
       contract = c ?? null;
+      // A project runs only under a contract in force.
+      if (next.status === 'ACTIVE' && c.status !== 'ACTIVE') fail('contractNotActive');
     }
     if (next.leadId) {
       const [lead] = await this.db.select({ companyId: users.companyId }).from(users).where(eq(users.id, next.leadId));
@@ -134,7 +149,7 @@ export class ProjectsController {
   }
 
   @Patch(':id')
-  async update(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: ProjectIn.partial() }) b: Partial<z.infer<typeof ProjectIn>>) {
+  async update(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: patchOf(ProjectIn) }) b: Partial<z.infer<typeof ProjectIn>>) {
     const cur = await this.ledger.project(u, scope, id);
     if (b.clientId && b.clientId !== cur.clientId) {
       const client = await clientInScope(this.db, scope, b.clientId);
@@ -147,6 +162,8 @@ export class ProjectsController {
       const paid = await this.db.select({ id: payments.id }).from(payments).where(eq(payments.projectId, id)).limit(1);
       if (has.length || paid.length) fail('currencyLocked');
     }
+    // Past planning, a contract-linked project changes value only through an amendment of its contract.
+    if (b.amount && cur.contractId && cur.status !== 'PLANNING' && D(b.amount).cmp(D(cur.amount)) !== 0) fail('useAmendment');
     if (b.amount) {
       const ins = await this.db.select().from(instalments).where(eq(instalments.projectId, id));
       if (sum(ins.filter((i) => i.status !== 'CANCELLED'), (i) => i.amount).gt(D(b.amount))) fail('projectExceeded');
@@ -161,23 +178,42 @@ export class ProjectsController {
     }
   }
 
+  /** Assign a person with a project role and dedication. Someone removed earlier comes back with their history. */
   @Post(':id/members')
-  async addMember(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: z.object({ userId: z.uuid() }) }) b: { userId: string }) {
+  async addMember(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: MemberIn }) b: z.infer<typeof MemberIn>) {
     const p = await this.ledger.project(u, scope, id);
     const [m] = await this.db.select({ name: users.name, companyId: users.companyId }).from(users).where(eq(users.id, b.userId));
     if (!m) throw notFound();
     if (m.companyId && !inCompany([p.companyId], m.companyId)) fail('userOtherCompany');
-    await this.db.insert(projectMembers).values({ projectId: id, userId: b.userId }).onConflictDoNothing();
-    await this.audit.log(u, 'addMember', 'project', id, m.name, undefined, { companyId: p.companyId });
+    const rows = await this.db.select().from(projectMembers).where(eq(projectMembers.projectId, id));
+    fail(checkMember(b, rows.filter((r) => r.active).map((r) => r.userId), b.userId));
+    const values = { role: b.role, roleLabel: b.role === 'OTHER' ? b.roleLabel ?? null : null, dedication: b.dedication, active: true, addedAt: todayBogota() };
+    await this.db.insert(projectMembers).values({ projectId: id, userId: b.userId, ...values })
+      .onConflictDoUpdate({ target: [projectMembers.projectId, projectMembers.userId], set: values });
+    await this.audit.log(u, 'addMember', 'project', id, `${m.name} · ${b.role} · ${b.dedication} %`, undefined, { companyId: p.companyId });
     return { ok: true };
   }
 
+  @Patch(':id/members/:userId')
+  async editMember(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Param('userId') userId: string, @Body({ schema: patchOf(MemberIn.omit({ userId: true })) }) b: Partial<z.infer<typeof MemberIn>>) {
+    const p = await this.ledger.project(u, scope, id);
+    const [cur] = await this.db.update(projectMembers).set({ ...b, ...(b.role && b.role !== 'OTHER' ? { roleLabel: null } : {}) })
+      .where(and(eq(projectMembers.projectId, id), eq(projectMembers.userId, userId), eq(projectMembers.active, true))).returning();
+    if (!cur) throw notFound();
+    await this.audit.log(u, 'update', 'project', id, `${userId} · ${cur.role} · ${cur.dedication} %`, b, { companyId: p.companyId });
+    return cur;
+  }
+
+  /** Removal keeps the row and the history; a person with open tasks stays until those are reassigned or closed. */
   @Delete(':id/members/:userId')
   @HttpCode(204)
   async removeMember(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Param('userId') userId: string) {
     const p = await this.ledger.project(u, scope, id);
-    await this.db.delete(projectMembers).where(and(eq(projectMembers.projectId, id), eq(projectMembers.userId, userId)));
-    await this.audit.log(u, 'removeMember', 'project', id, userId, undefined, { companyId: p.companyId });
+    const ts = await this.db.select({ ownerId: tasks.ownerId, status: tasks.status }).from(tasks).where(eq(tasks.projectId, id));
+    fail(checkMemberRemoval(userId, ts));
+    const [m] = await this.db.select({ name: users.name }).from(users).where(eq(users.id, userId));
+    await this.db.update(projectMembers).set({ active: false }).where(and(eq(projectMembers.projectId, id), eq(projectMembers.userId, userId)));
+    await this.audit.log(u, 'removeMember', 'project', id, m?.name ?? userId, undefined, { companyId: p.companyId });
   }
 }
 

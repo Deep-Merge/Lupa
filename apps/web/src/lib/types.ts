@@ -1,4 +1,4 @@
-import type { AgingBucket, AmendmentType, Currency, InstalmentState, Metrics, OppStage, QuoteStatus, Role } from '@lupa/core';
+import type { AgingBucket, AmendmentType, Currency, DeliverableStatus, Indicator, InstalmentState, Metrics, OppStage, ProjectRole, QuoteStatus, Role, TaskPriority, TaskStatus } from '@lupa/core';
 
 export type Locale = 'es' | 'en';
 export interface User { id: string; email: string; name: string; role: Role; locale: Locale; companyId: string | null }
@@ -38,7 +38,11 @@ export interface ProjectRow {
   id: string; companyId: string; clientId: string; contractId: string | null; code: string; name: string; description: string | null; currency: Currency;
   amount?: string; costBudget?: string; leadId: string | null; leadName: string | null; clientName: string | null; startDate: string | null; endDate: string | null;
   progress: number; risk: Risk; status: ProjectStatus; received?: string; receivable?: string; overdue?: string; billed?: string; cost?: string; applied?: string;
+  paidOut?: string; indicators?: Indicators;
 }
+
+export interface Indicators { operational: Indicator; contractual: Indicator; financial: Indicator | null; budget: Indicator | null }
+export type IndicatorKey = keyof Indicators;
 
 export interface InstalmentRow { id: string; projectId: string; name: string; amount: string; issueDate: string; dueDate: string; status: 'PLANNED' | 'ISSUED' | 'CANCELLED'; state: InstalmentState; settled: string; balance: string }
 export interface BillSupport { id: string; billId: string; kind: 'REPORT' | 'SUPERVISOR_CERT' | 'PILA' | 'RUT' | 'OTHER'; done: boolean; documentId: string | null }
@@ -50,7 +54,7 @@ export interface DocumentRow { id: string; projectId: string; kind: DocumentKind
 
 export interface ProjectDetail extends ProjectRow {
   contractCode: string | null; contractName: string | null;
-  members: { id: string; name: string; role: Role }[];
+  members: MemberRow[];
   documents: DocumentRow[];
   cutoff?: string;
   metrics?: Metrics;
@@ -82,7 +86,7 @@ export interface QuoteRow {
   id: string; companyId: string; clientId: string; clientName: string; opportunityId: string | null; opportunityName: string | null; rootId: string | null; number: string; version: number;
   concept: string; currency: Currency; issueDate: string; validUntil: string; paymentTerms: string | null; notes: string | null; status: QuoteStatus; state: QuoteStatus;
   subtotal: string; discount: string; tax: string; total: string; sentAt: string | null; decidedAt: string | null; evidence: string | null; reason: string | null;
-  contractId: string | null; contractCode: string | null; amendmentId: string | null;
+  contractId: string | null; contractCode: string | null; amendmentId: string | null; changeId?: string | null;
 }
 export interface QuoteDetail extends Omit<QuoteRow, 'clientName' | 'opportunityName' | 'contractCode'> {
   lines: QuoteLineRow[]; client: { id: string; name: string; taxId: string | null };
@@ -97,3 +101,25 @@ export interface ReceivablesData {
   rows: { id: string; name: string; companyId: string; projectId: string; projectName: string; projectCode: string; clientName: string; amount: string; balance: string; issueDate: string; dueDate: string; daysLate: number; bucket: AgingBucket; state: InstalmentState; billNumber: string | null; billStatus: BillStatus | null; filingNumber: string | null }[];
   toBill: { id: string; name: string; projectId: string; projectName: string; amount: string; issueDate: string; dueDate: string }[];
 }
+
+/* ───────── Operations (M3) ───────── */
+
+export interface MemberRow { id: string; name: string; role: Role; projectRole: ProjectRole; roleLabel: string | null; dedication: number; active: boolean; addedAt: string | null }
+export interface TaskRow {
+  id: string; projectId: string; projectName?: string; projectCode?: string; companyId?: string; title: string; ownerId: string | null; ownerName: string | null;
+  priority: TaskPriority; status: TaskStatus; startDate: string | null; dueDate: string | null; progress: number; weight: string; estimatedHours: string | null; dependsOnId: string | null; notes: string | null;
+}
+export interface DeliverableRow {
+  id: string; projectId: string; name: string; ownerId: string | null; ownerName: string | null; dueDate: string | null; status: DeliverableStatus; instalmentId: string | null; instalmentName: string | null;
+  referenceValue?: string | null; criteria: string | null; evidence: string | null; acceptedAt: string | null; counts: boolean;
+}
+export type ChangeType = 'NEW_DEVELOPMENT' | 'SUPPORT' | 'WARRANTY' | 'EVOLUTIVE' | 'SCOPE';
+export type ChangeStatus = 'ANALYSIS' | 'QUOTED' | 'APPROVED' | 'IN_DEVELOPMENT' | 'IMPLEMENTED' | 'REJECTED';
+export type ChangeBilling = 'UNBILLED' | 'BILLED' | 'PAID' | 'NO_COST';
+export interface ChangeRow {
+  id: string; projectId: string; name: string; type: ChangeType; status: ChangeStatus; ownerId: string | null; ownerName: string | null; dueDate: string | null; hours: string | null;
+  quotedValue?: string; amendmentId: string | null; amendmentRef: string | null; billing: ChangeBilling; scope: string | null; quote: { id: string; number: string; version: number; status: QuoteStatus } | null;
+}
+export interface HourRow { id: string; projectId: string; userId: string; userName: string; taskId: string | null; taskTitle: string | null; date: string; hours: string; rate?: string; billable: boolean; status: 'PENDING' | 'APPROVED' | 'REJECTED'; note: string | null }
+export interface RiskRow { id: string; projectId: string; name: string; probability: Risk; impact: Risk; ownerId: string | null; ownerName: string | null; reviewDate: string | null; status: 'OPEN' | 'MITIGATING' | 'CLOSED'; plan: string | null }
+export interface HistoryRow { id: number; at: string; userId: string | null; userName: string | null; action: string; entity: string; entityId: string | null; summary: string | null }

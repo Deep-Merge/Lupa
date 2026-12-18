@@ -29,6 +29,14 @@ export const direction = pgEnum('direction', ['IN', 'OUT']);
 export const expenseCategory = pgEnum('expense_category', ['STAFF', 'INFRASTRUCTURE', 'THIRD_PARTY', 'TOOLS', 'OTHER']);
 export const expenseStatus = pgEnum('expense_status', ['PENDING', 'APPROVED', 'REJECTED']);
 export const documentKind = pgEnum('document_kind', ['CONTRACT', 'BILL_SUPPORT', 'MINUTES', 'BILL', 'RECEIPT', 'REPORT', 'OTHER']);
+export const taskStatus = pgEnum('task_status', ['PENDING', 'IN_PROGRESS', 'BLOCKED', 'REVIEW', 'DONE', 'CANCELLED']);
+export const taskPriority = pgEnum('task_priority', ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
+export const deliverableStatus = pgEnum('deliverable_status', ['PENDING', 'IN_PROGRESS', 'IN_REVIEW', 'OBSERVED', 'ACCEPTED', 'REJECTED']);
+export const changeType = pgEnum('change_type', ['NEW_DEVELOPMENT', 'SUPPORT', 'WARRANTY', 'EVOLUTIVE', 'SCOPE']);
+export const changeStatus = pgEnum('change_status', ['ANALYSIS', 'QUOTED', 'APPROVED', 'IN_DEVELOPMENT', 'IMPLEMENTED', 'REJECTED']);
+export const changeBilling = pgEnum('change_billing', ['UNBILLED', 'BILLED', 'PAID', 'NO_COST']);
+export const hourStatus = pgEnum('hour_status', ['PENDING', 'APPROVED', 'REJECTED']);
+export const riskStatus = pgEnum('risk_status', ['OPEN', 'MITIGATING', 'CLOSED']);
 
 /* ---------- People and access ---------- */
 
@@ -281,10 +289,94 @@ export const projects = pgTable('projects', {
   createdAt: created(),
 }, (t) => [uniqueIndex('projects_code_uq').on(t.companyId, sql`lower(${t.code})`), index('projects_company_idx').on(t.companyId)]);
 
+/** The project team. Removing someone keeps the row (active = false) so their history stays. */
 export const projectMembers = pgTable('project_members', {
   projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
   userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  role: text('role').notNull().default('OTHER'),
+  roleLabel: text('role_label'),
+  dedication: integer('dedication').notNull().default(100),
+  active: boolean('active').notNull().default(true),
+  addedAt: day('added_at'),
 }, (t) => [primaryKey({ columns: [t.projectId, t.userId] })]);
+
+/* ---------- Operations (M3) ---------- */
+
+export const tasks = pgTable('tasks', {
+  id: id(),
+  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  title: text('title').notNull(),
+  ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'set null' }),
+  priority: taskPriority('priority').notNull().default('MEDIUM'),
+  status: taskStatus('status').notNull().default('PENDING'),
+  startDate: day('start_date'),
+  dueDate: day('due_date'),
+  progress: integer('progress').notNull().default(0),
+  weight: numeric('weight', { precision: 8, scale: 2 }).notNull().default('1'),
+  estimatedHours: numeric('estimated_hours', { precision: 8, scale: 2 }),
+  dependsOnId: uuid('depends_on_id'),
+  notes: text('notes'),
+  createdAt: created(),
+}, (t) => [index('tasks_project_idx').on(t.projectId), index('tasks_owner_idx').on(t.ownerId)]);
+
+export const deliverables = pgTable('deliverables', {
+  id: id(),
+  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'set null' }),
+  dueDate: day('due_date'),
+  status: deliverableStatus('status').notNull().default('PENDING'),
+  instalmentId: uuid('instalment_id').references(() => instalments.id, { onDelete: 'set null' }),
+  referenceValue: numeric('reference_value', { precision: 18, scale: 2 }),
+  criteria: text('criteria'),
+  evidence: text('evidence'),
+  acceptedAt: day('accepted_at'),
+  createdAt: created(),
+}, (t) => [index('deliverables_project_idx').on(t.projectId)]);
+
+export const changes = pgTable('changes', {
+  id: id(),
+  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  type: changeType('type').notNull().default('NEW_DEVELOPMENT'),
+  status: changeStatus('status').notNull().default('ANALYSIS'),
+  ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'set null' }),
+  dueDate: day('due_date'),
+  hours: numeric('hours', { precision: 8, scale: 2 }),
+  quotedValue: money('quoted_value'),
+  amendmentId: uuid('amendment_id').references(() => amendments.id, { onDelete: 'set null' }),
+  billing: changeBilling('billing').notNull().default('UNBILLED'),
+  scope: text('scope'),
+  createdAt: created(),
+}, (t) => [index('changes_project_idx').on(t.projectId)]);
+
+export const hours = pgTable('hours', {
+  id: id(),
+  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  taskId: uuid('task_id').references(() => tasks.id, { onDelete: 'set null' }),
+  date: day('date').notNull(),
+  hours: numeric('hours', { precision: 5, scale: 2 }).notNull(),
+  rate: money('rate'),
+  billable: boolean('billable').notNull().default(true),
+  status: hourStatus('status').notNull().default('PENDING'),
+  note: text('note'),
+  decidedBy: uuid('decided_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: created(),
+}, (t) => [index('hours_project_idx').on(t.projectId), index('hours_user_date_idx').on(t.userId, t.date)]);
+
+export const risks = pgTable('risks', {
+  id: id(),
+  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  name: text('name').notNull(),
+  probability: risk('probability').notNull().default('MEDIUM'),
+  impact: risk('impact').notNull().default('MEDIUM'),
+  ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'set null' }),
+  reviewDate: day('review_date'),
+  status: riskStatus('status').notNull().default('OPEN'),
+  plan: text('plan'),
+  createdAt: created(),
+}, (t) => [index('risks_project_idx').on(t.projectId)]);
 
 /** People the projects pay (not necessarily app users). */
 export const teamMembers = pgTable('team_members', {

@@ -9,7 +9,7 @@ import {
 } from '@lupa/core';
 import { clients, expenses, instalments, payments, projects, teamMembers } from '../db/schema.js';
 import { Area, AuditService, InScope, type AuthUser, type Db, fail, inScope, notFound } from '../common/common.js';
-import { DayStr, LedgerService, Money, MoneyOpt } from '../common/ledger.js';
+import { DayStr, LedgerService, Money, MoneyOpt, patchOf } from '../common/ledger.js';
 
 const PaymentIn = z.object({
   projectId: z.uuid(),
@@ -82,7 +82,7 @@ export class PaymentsController {
 
   /** Only a recorded payment can still be edited. */
   @Patch(':id')
-  async edit(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: PaymentIn.partial() }) b: Partial<z.infer<typeof PaymentIn>>) {
+  async edit(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: patchOf(PaymentIn) }) b: Partial<z.infer<typeof PaymentIn>>) {
     const { cur, pr } = await this.payment(u, scope, id);
     fail(checkPaymentEdit(cur));
     if (b.projectId && b.projectId !== cur.projectId) {
@@ -168,7 +168,7 @@ export class CostsController {
   }
 
   @Patch('expenses/:id')
-  async edit(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: ExpenseIn.partial() }) b: Partial<z.infer<typeof ExpenseIn>>) {
+  async edit(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: patchOf(ExpenseIn) }) b: Partial<z.infer<typeof ExpenseIn>>) {
     const [cur] = await this.db.select().from(expenses).where(eq(expenses.id, id));
     if (!cur) throw notFound();
     const pr = await this.ledger.project(u, scope, cur.projectId);
@@ -225,7 +225,7 @@ export class CostsController {
   }
 
   @Patch('team/:id')
-  async editMember(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: MemberIn.partial() }) b: Partial<z.infer<typeof MemberIn>>) {
+  async editMember(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: patchOf(MemberIn) }) b: Partial<z.infer<typeof MemberIn>>) {
     const [cur] = await this.db.select().from(teamMembers).where(eq(teamMembers.id, id));
     if (!cur || !sharedVisible(scope, cur.companyId)) throw notFound();
     if (!sharedEditable(u.companyId, cur.companyId)) throw new ForbiddenException({ code: 'companyOutOfScope' });

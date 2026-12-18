@@ -3,6 +3,7 @@ import { InjectDrizzle } from '@nestjs/drizzle';
 import { CurrentUser, PasswordResetService, SessionService } from '@nestjs/authentication';
 import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
+import { patchOf } from '../common/ledger.js';
 import { ROLES, checkTaxId, sharedEditable, sharedVisible, type CompanyScope } from '@lupa/core';
 import { clients, companies, contracts, projects, settings, teamMembers, users } from '../db/schema.js';
 import {
@@ -87,7 +88,7 @@ export class CompaniesController {
 
   @Area('settings')
   @Patch(':id')
-  async update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body({ schema: CompanyIn.partial() }) b: Partial<CompanyBody>) {
+  async update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body({ schema: patchOf(CompanyIn) }) b: Partial<CompanyBody>) {
     if (u.companyId && u.companyId !== id) throw notFound();
     const [cur] = await this.db.select().from(companies).where(eq(companies.id, id));
     if (!cur) throw notFound();

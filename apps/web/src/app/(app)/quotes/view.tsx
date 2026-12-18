@@ -93,13 +93,14 @@ export default function Quotes() {
 
 /* ───────── Detail and actions ───────── */
 
-type Ask = 'accept' | 'reject' | 'cancel' | 'newVersion' | 'toContract' | null;
+type Ask = 'accept' | 'reject' | 'cancel' | 'newVersion' | 'toContract' | 'amend' | null;
 
 function QuoteView({ id, can, onClose, onSwitch, onEdit, onChanged }: { id: string | null; can: boolean; onClose(): void; onSwitch(id: string): void; onEdit(q: QuoteDetail): void; onChanged(): void }) {
   const t = useTranslations('quotes');
   const tc = useTranslations('common');
   const tq = useTranslations('enums.quoteStatus');
   const tos = useTranslations('enums.oppStage');
+  const tch = useTranslations('changes');
   const fmt = useFmt();
   const toast = useToast();
   const errText = useErrorText();
@@ -141,7 +142,8 @@ function QuoteView({ id, can, onClose, onSwitch, onEdit, onChanged }: { id: stri
           {allowed('newVersion') && <button className="btn btn-ghost" disabled={busy} onClick={() => setAsk('newVersion')}><CopyPlus size={15} />{t('newVersion')}</button>}
           {allowed('reject') && <button className="btn btn-danger" disabled={busy} onClick={() => setAsk('reject')}><X size={15} />{t('reject')}</button>}
           {allowed('accept') && <button className="btn btn-primary" disabled={busy} onClick={() => setAsk('accept')}><Check size={15} />{t('accept')}</button>}
-          {allowed('toContract') && canContract && <button className="btn btn-primary" disabled={busy} onClick={() => setAsk('toContract')}><FileSignature size={15} />{t('toContract')}</button>}
+          {allowed('toContract') && canContract && !q.changeId && <button className="btn btn-primary" disabled={busy} onClick={() => setAsk('toContract')}><FileSignature size={15} />{t('toContract')}</button>}
+          {can && q.changeId && q.status === 'ACCEPTED' && !q.amendmentId && <button className="btn btn-primary" disabled={busy} onClick={() => setAsk('amend')}><FileSignature size={15} />{tch('toAmendment')}</button>}
         </> : undefined}>
         {!q ? <LoadingCards n={2} h={90} /> : (
           <div style={{ display: 'grid', gap: 22 }}>
@@ -214,6 +216,7 @@ function QuoteView({ id, can, onClose, onSwitch, onEdit, onChanged }: { id: stri
         footer={<><button className="btn btn-ghost" onClick={() => setAsk(null)}>{tc('cancel')}</button><button className="btn btn-primary" disabled={busy} onClick={() => run('version', {}, (r) => onSwitch(r.id))}>{t('newVersion')}</button></>}>
         <p style={{ color: 'var(--muted)', margin: 0 }}>{t('versionText')}</p>
       </Dialog>
+      {q && <TextAsk open={ask === 'amend'} title={tch('toAmendment')} text={tch('amendText', { total: fmt.money(q.total, q.currency) })} label={tch('amendRef')} cta={tch('toAmendment')} busy={busy} onClose={() => setAsk(null)} onOk={(v) => run('amendment', { reference: v.toUpperCase() })} />}
       {q && <ContractAsk open={ask === 'toContract'} q={q} busy={busy} onClose={() => setAsk(null)} onOk={(body) => run('contract', body, (r) => { location.assign(`/contracts?open=${r.id}`); })} />}
     </>
   );

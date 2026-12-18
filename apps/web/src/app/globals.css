@@ -206,7 +206,7 @@ h1.page { font-weight: 650; font-size: clamp(24px, 2.3vw, 29px); line-height: 1.
 .ind-btn.none { color: var(--muted); font-weight: 500; }
 .ind-btn.over { color: var(--berry); }
 .ind-track { height: 5px; border-radius: 99px; background: var(--bg-2); overflow: hidden; }
-.ind-track > i { display: block; height: 100%; border-radius: 99px; background: var(--action); transition: width .9s var(--ease); }
+.ind-track > i { display: block; height: 100%; border-radius: 99px; background: var(--action); transform-origin: left; transform: scaleX(0); transition: transform .9s var(--ease); }
 .ind-track.over > i { background: var(--berry); }
 
 /* Skeleton shimmer */
@@ -529,3 +529,30 @@ a.plain { color: inherit; text-decoration: none; }
 .tl-rail i.amber { background: var(--amber); box-shadow: 0 0 0 3px var(--amber-soft); }
 .tl-rail span { flex: 1; width: 1px; background: var(--line-2); margin: 4px 0; }
 .tl-body { padding-bottom: 16px; min-width: 0; }
+
+/* ───────── Operations (M3): indicator cards, timeline ───────── */
+.ind-card { text-align: left; font: inherit; color: var(--ink); cursor: pointer; display: flex; flex-direction: column; gap: 10px; width: 100%; height: 100%; border: 1px solid var(--line); }
+.ind-card:hover { border-color: var(--action-border); }
+.ind-card svg { color: var(--muted); transition: transform .2s var(--ease); }
+.ind-card:hover svg { transform: translate(2px, -2px); color: var(--teal); }
+.gantt { display: grid; grid-template-columns: minmax(160px, 260px) 1fr; padding: 0; overflow: hidden; }
+.gantt-names { border-right: 1px solid var(--line); min-width: 0; }
+.gantt-head { height: 34px; border-bottom: 1px solid var(--line); position: relative; }
+.gantt-name { display: flex; align-items: center; justify-content: space-between; gap: 8px; width: 100%; height: 34px; padding: 0 12px; border: 0; border-bottom: 1px solid var(--line); background: transparent; color: var(--ink); font: inherit; font-size: 13px; text-align: left; cursor: pointer; }
+.gantt-name span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.gantt-name small { color: var(--muted); flex: none; }
+.gantt-name:hover { background: var(--bg-2); }
+.gantt-scroll { overflow-x: auto; overflow-y: hidden; }
+.gantt-month { position: absolute; top: 10px; font-size: 11px; color: var(--muted); padding-left: 6px; text-transform: capitalize; white-space: nowrap; }
+.gantt-grid { position: absolute; top: 0; bottom: 0; width: 1px; background: var(--line); }
+.gantt-today { position: absolute; top: 0; bottom: 0; width: 2px; background: var(--amber); z-index: 2; box-shadow: 0 0 0 3px var(--amber-soft); }
+.gantt-row { position: relative; height: 34px; border-bottom: 1px solid var(--line); contain: layout paint; }
+.gantt-bar { position: absolute; top: 8px; height: 18px; border-radius: 5px; border: 0; padding: 0; overflow: hidden; background: var(--teal-soft); box-shadow: inset 0 0 0 1px var(--action-border); cursor: pointer; }
+.gantt-bar > i { position: absolute; inset: 0; background: var(--action); transform-origin: left; }
+.gantt-bar > span { position: relative; z-index: 1; font-size: 10.5px; font-weight: 600; color: #fff; padding: 0 6px; line-height: 18px; white-space: nowrap; }
+.gantt-bar.done > i { background: var(--green); }
+.gantt-bar.blocked { background: var(--berry-soft); box-shadow: inset 0 0 0 1px var(--berry); }
+.gantt-bar.blocked > i { background: var(--berry); }
+.gantt-bar.late { box-shadow: inset 0 0 0 1px var(--berry); }
+.gantt-bar.cancel { opacity: .4; }
+.gantt-bar:hover { filter: brightness(1.15); }

@@ -41,7 +41,7 @@ export const NAV: { group: 'general' | 'commercial' | 'operations' | 'finance' |
   ] },
   { group: 'operations', items: [
     { href: '/projects', key: 'projects', icon: FolderKanban, area: 'projects' },
-    { href: '/tasks', key: 'tasks', icon: ListChecks },
+    { href: '/tasks', key: 'tasks', icon: ListChecks, area: 'tasks' },
     { href: '/support', key: 'support', icon: LifeBuoy },
     { href: '/licences', key: 'licences', icon: KeyRound },
   ] },

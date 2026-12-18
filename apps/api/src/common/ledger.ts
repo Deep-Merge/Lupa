@@ -31,7 +31,8 @@ export class LedgerService {
   /** Project ids the user may see: everything, or only the projects a lead or collaborator is assigned to. */
   async visibleProjectIds(user: AuthUser): Promise<string[] | null> {
     if (projectReach(user.role) === 'all') return null;
-    const rows = await this.db.select({ id: projectMembers.projectId }).from(projectMembers).where(eq(projectMembers.userId, user.id));
+    // Removed team members keep their history but lose access.
+    const rows = await this.db.select({ id: projectMembers.projectId }).from(projectMembers).where(and(eq(projectMembers.userId, user.id), eq(projectMembers.active, true)));
     const lead = await this.db.select({ id: projects.id }).from(projects).where(eq(projects.leadId, user.id));
     return [...new Set([...rows, ...lead].map((r) => r.id))];
   }
@@ -87,4 +88,13 @@ export function hideMoney<T extends Record<string, unknown>>(row: T, user: AuthU
     out[k] = v;
   }
   return out as T;
+}
+
+/**
+ * The PATCH form of a create schema: every field optional and **no defaults**. Zod's own `.partial()`
+ * keeps `.default()` values, so a PATCH sending one field would silently reset every defaulted field.
+ */
+export function patchOf<S extends z.ZodObject>(s: S): ReturnType<S['partial']> {
+  const shape = Object.fromEntries(Object.entries(s.shape).map(([k, v]) => [k, ((v instanceof z.ZodDefault ? v.removeDefault() : v) as unknown as z.ZodType).optional()]));
+  return z.object(shape) as unknown as ReturnType<S['partial']>;
 }

@@ -6,22 +6,26 @@ import { useSearchParams } from 'next/navigation';
 import useSWR from 'swr';
 import { AnimatePresence, motion } from 'motion/react';
 import { useTranslations } from 'next-intl';
-import { ArrowLeft, Banknote, Download, FilePlus2, FileText, Pencil, Plus, ReceiptText, UploadCloud, UserPlus, Users, X } from 'lucide-react';
+import { ArrowLeft, Banknote, Coins, Download, FilePlus2, FileText, Pencil, Plus, ReceiptText, Scale, UploadCloud, Users, Wallet } from 'lucide-react';
 import { canWrite, seesMoney, type Currency } from '@lupa/core';
 import { api, withCompany } from '@/lib/api';
 import { useForm } from '@/lib/form';
 import { todayBogota, useErrorText, useFmt, useToast } from '@/lib/providers';
-import type { BillRow, DocumentKind, DocumentRow, InstalmentRow, PaymentRow, ProjectDetail, User } from '@/lib/types';
+import type { BillRow, DocumentKind, DocumentRow, IndicatorKey, InstalmentRow, PaymentRow, ProjectDetail } from '@/lib/types';
 import { useMe } from '@/components/shell';
 import { BillPanel } from '@/components/bill-panel';
 import { ExpenseDrawer, InstalmentDrawer, PaymentDrawer, TeamPaymentDrawer, UploadDrawer } from '@/components/forms';
 import { PaymentActions } from '@/components/payment-actions';
 import { ProjectDrawer } from '@/components/project-form';
-import { Badge, Counter, DataTable, Dialog, Drawer, Empty, ErrorState, Fade, Field, FormError, Grid, Item, Kv, LoadingCards, PaymentBadge, Progress, RiskBadge, Stagger, StateBadge, Tabs } from '@/components/ui';
+import { IndicatorCards, IndicatorDialog } from '@/components/indicators';
+import { ActivitiesTab, ChangesTab, DeliverablesTab, HistoryTab, OrdersSoon, ProfitabilityTab, ResourcesTab, RisksTab } from '@/components/project-tabs';
+import { Badge, DataTable, Dialog, Drawer, Empty, ErrorState, Fade, Field, FormError, Grid, Item, KpiCard, Kv, LoadingCards, PaymentBadge, Progress, RiskBadge, Segmented, Stagger, StateBadge, Tabs } from '@/components/ui';
 import { Select } from '@/components/select';
 import { DateInput } from '@/components/date-input';
+import { CompanyTag } from '@/components/company';
 
-type Tab = 'summary' | 'billing' | 'costs' | 'documents';
+type Tab = 'summary' | 'activities' | 'deliverables' | 'changes' | 'resources' | 'risks' | 'finance' | 'documents' | 'history';
+type FinTab = 'collections' | 'orders' | 'movements' | 'profitability';
 
 export default function ProjectPage({ params }: { params: Promise<{ id: string }> }) {
   const { id } = use(params);
@@ -29,21 +33,27 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
   const tc = useTranslations('common');
   const ts = useTranslations('enums.projectStatus');
   const sp = useSearchParams();
+  const fmt = useFmt();
   const me = useMe();
   const role = me?.user.role;
   const money = role ? seesMoney(role) : false;
+  const can = (a: Parameters<typeof canWrite>[1]) => !!role && canWrite(role, a);
   const { data: p, error, mutate } = useSWR<ProjectDetail>(`/projects/${id}`);
   const [editing, setEditing] = useState(false);
-  const tabs: Tab[] = money ? ['summary', 'billing', 'costs', 'documents'] : ['summary', 'documents'];
+  const [ind, setInd] = useState<IndicatorKey | null>(null);
+  const tabs: Tab[] = ['summary', 'activities', 'deliverables', 'changes', 'resources', 'risks', ...(money ? ['finance' as const] : []), 'documents', 'history'];
   const q = sp.get('tab') as Tab | null;
-  const tab: Tab = q && tabs.includes(q) ? q : 'summary';
-  const setTab = (v: Tab) => history.replaceState(null, '', `/projects/${id}${v === 'summary' ? '' : `?tab=${v}`}`); // instant: no server round trip
+  // Older links (?tab=billing / costs) land in Finance.
+  const tab: Tab = q === ('billing' as Tab) || q === ('costs' as Tab) ? 'finance' : q && tabs.includes(q) ? q : 'summary';
+  const fin: FinTab = (sp.get('fin') as FinTab | null) ?? (q === ('costs' as Tab) ? 'movements' : 'collections');
+  const go = (v: Tab, f?: FinTab) => history.replaceState(null, '', `/projects/${id}${v === 'summary' ? '' : `?tab=${v}${f ? `&fin=${f}` : ''}`}`); // instant: no server round trip
 
   const back = <Link href="/projects" className="link-quiet" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13.5, marginBottom: 10 }}><ArrowLeft size={14} />{t('title')}</Link>;
   if (error) return <>{back}<ErrorState onRetry={() => mutate()} /></>;
   if (!p) return <>{back}<LoadingCards n={4} /></>;
 
   const missing = p.documents.filter((d) => d.required && d.currentVersion === 0).length;
+  const m = p.metrics;
   return (
     <>
       <header style={{ marginBottom: 22 }}>
@@ -51,6 +61,7 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
         <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 20, flexWrap: 'wrap' }}>
           <div style={{ minWidth: 0 }}>
             <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 8, flexWrap: 'wrap' }}>
+              <CompanyTag id={p.companyId} />
               <span className="badge plain num">{p.code}</span>
               <Badge value={p.status === 'ACTIVE' ? 'teal' : p.status === 'PAUSED' ? 'amber' : 'plain'} label={ts(p.status)} />
               <RiskBadge risk={p.risk} />
@@ -59,136 +70,125 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
             <h1 className="page">{p.name}</h1>
             <p className="sub">{p.clientName}{p.leadName ? ` · ${t('lead')}: ${p.leadName}` : ''}</p>
           </div>
-          {role && canWrite(role, 'projects') && <button className="btn btn-ghost" onClick={() => setEditing(true)}><Pencil size={15} />{tc('edit')}</button>}
+          {can('projects') && <button className="btn btn-ghost" onClick={() => setEditing(true)}><Pencil size={15} />{tc('edit')}</button>}
         </div>
       </header>
 
-      <div style={{ marginBottom: 22 }}>
-        <Tabs value={tab} onChange={setTab} tabs={tabs.map((v) => ({
+      {money && m && (
+        <Stagger className="grid-kpi" style={{ marginBottom: 22 }}>
+          <Item><KpiCard main label={t('value')} icon={Scale} value={<span className="num">{fmt0(p.amount, p.currency)}</span>} /></Item>
+          <Item><KpiCard label={t('received')} icon={Banknote} value={<span className="num">{fmt0(m.received, p.currency)}</span>} note={t('receivedNote', { w: fmt0(m.withholding, p.currency) })} /></Item>
+          <Item><KpiCard label={t('receivable')} icon={Coins} value={<span className="num" style={{ color: Number(m.overdue) > 0 ? 'var(--berry)' : undefined }}>{fmt0(m.receivable, p.currency)}</span>} note={t('toBillNote', { v: fmt0(m.toBill, p.currency) })} /></Item>
+          <Item><KpiCard label={t('paidCosts')} icon={Wallet} value={<span className="num">{fmt0(m.paidOut, p.currency)}</span>} note={t('budgetNote', { v: fmt0(m.costBudget, p.currency) })} /></Item>
+        </Stagger>
+      )}
+
+      <div style={{ marginBottom: 22, overflowX: 'auto' }} className="thin">
+        <Tabs value={tab} onChange={(v) => go(v)} tabs={tabs.map((v) => ({
           value: v, label: t(`tabs.${v}`),
-          count: v === 'billing' ? p.instalments?.filter((i) => i.state === 'OVERDUE').length || undefined : v === 'documents' ? missing || undefined : undefined,
+          count: v === 'finance' ? p.instalments?.filter((i) => i.state === 'OVERDUE').length || undefined : v === 'documents' ? missing || undefined : undefined,
         }))} />
       </div>
 
-      <Fade k={tab}>
-        {tab === 'summary' && <Summary p={p} money={money} onChange={() => mutate()} canEdit={!!role && canWrite(role, 'projects')} />}
-        {tab === 'billing' && <Billing p={p} onChange={() => mutate()} canBill={!!role && canWrite(role, 'billing')} canPay={!!role && canWrite(role, 'payments')} />}
-        {tab === 'costs' && <Costs p={p} onChange={() => mutate()} canEdit={!!role && canWrite(role, 'costs')} />}
-        {tab === 'documents' && <Documents p={p} onChange={() => mutate()} canEdit={!!role && canWrite(role, 'documents')} />}
+      <Fade k={tab === 'finance' ? `finance-${fin}` : tab}>
+        {tab === 'summary' && <Summary p={p} money={money} onOpen={setInd} />}
+        {tab === 'activities' && <ActivitiesTab p={p} canEdit={can('tasks')} />}
+        {tab === 'deliverables' && <DeliverablesTab p={p} canEdit={can('projects')} money={money} onChanged={() => mutate()} />}
+        {tab === 'changes' && <ChangesTab p={p} canEdit={can('projects')} canQuote={can('quotes')} money={money} onChanged={() => mutate()} />}
+        {tab === 'resources' && <ResourcesTab p={p} canEdit={can('projects')} canLog={can('tasks') && p.members.some((x) => x.id === me?.user.id && x.active)} money={money} meId={me?.user.id ?? ''} onChanged={() => mutate()} />}
+        {tab === 'risks' && <RisksTab p={p} canEdit={can('projects')} />}
+        {tab === 'finance' && (
+          <div style={{ display: 'grid', gap: 18 }}>
+            <Segmented<FinTab> size="sm" value={fin} onChange={(f) => go('finance', f)}
+              options={(['collections', 'orders', 'movements', 'profitability'] as const).map((f) => ({ value: f, label: t(`finance.${f}`) }))} />
+            {fin === 'collections' && <Billing p={p} onChange={() => mutate()} canBill={can('billing')} canPay={can('payments')} />}
+            {fin === 'orders' && <OrdersSoon />}
+            {fin === 'movements' && <Costs p={p} onChange={() => mutate()} canEdit={can('costs')} />}
+            {fin === 'profitability' && <ProfitabilityTab p={p} />}
+          </div>
+        )}
+        {tab === 'documents' && <Documents p={p} onChange={() => mutate()} canEdit={can('documents')} />}
+        {tab === 'history' && <HistoryTab p={p} />}
       </Fade>
 
+      <IndicatorDialog open={!!ind} onClose={() => setInd(null)} k={ind} ind={ind ? p.indicators?.[ind] : null} projectId={p.id} projectName={p.name} currency={p.currency} cutoff={p.cutoff} />
       <ProjectDrawer open={editing} onClose={() => setEditing(false)} onDone={() => mutate()} project={p} />
     </>
   );
+
+  function fmt0(v: string | undefined, c: Currency) { return fmt.compact(v ?? '0', c); }
 }
 
 /* ───────── Summary ───────── */
 
-function Summary({ p, money, canEdit, onChange }: { p: ProjectDetail; money: boolean; canEdit: boolean; onChange(): void }) {
+function Summary({ p, money, onOpen }: { p: ProjectDetail; money: boolean; onOpen(k: IndicatorKey): void }) {
   const t = useTranslations('projects');
-  const td = useTranslations('dashboard');
   const tc = useTranslations('common');
-  const tr = useTranslations('roles');
+  const tr = useTranslations('enums.projectRole');
+  const tk = useTranslations('enums.risk');
   const fmt = useFmt();
-  const toast = useToast();
-  const errText = useErrorText();
-  const [adding, setAdding] = useState(false);
   const m = p.metrics;
   const c = p.currency;
-  const n = Number;
-  const budgetUse = m && n(m.costBudget) > 0 ? Math.round((n(m.cost) / n(m.costBudget)) * 100) : null;
-  const collected = m && n(m.contracted) > 0 ? Math.round((n(m.applied) / n(m.contracted)) * 100) : 0;
-
+  const team = p.members.filter((x) => x.active);
   return (
     <Stagger style={{ display: 'grid', gap: 18 }}>
-      {money && m && (
-        <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 210px), 1fr))' }}>
-          {[
-            { k: t('value'), v: n(m.contracted), foot: <Progress value={collected} />, sub: `${t('collected')} ${collected}%` },
-            { k: td('received'), v: n(m.received), sub: `${td('withholding')}: ${fmt.compact(m.withholding, c)}` },
-            { k: td('receivable'), v: n(m.receivable), sub: n(m.overdue) > 0 ? `${td('overdue')}: ${fmt.compact(m.overdue, c)}` : `${td('toBill')}: ${fmt.compact(m.toBill, c)}`, hot: n(m.overdue) > 0 },
-            { k: td('costs'), v: n(m.cost), foot: budgetUse !== null ? <Progress value={Math.min(100, budgetUse)} tone={budgetUse > 100 ? 'berry' : undefined} /> : undefined, sub: budgetUse !== null ? t('costVsBudget', { cost: `${budgetUse}%`, budget: fmt.compact(m.costBudget, c) }) : undefined },
-          ].map((x) => (
-            <Item key={x.k}>
-              <div className="card card-pad" style={{ display: 'grid', gap: 10, height: '100%' }}>
-                <span style={{ fontSize: 13.5, color: 'var(--muted)' }}>{x.k}</span>
-                <span style={{ fontSize: 26, fontWeight: 650, letterSpacing: '-0.02em', color: x.hot ? 'var(--berry)' : undefined }}><Counter value={x.v} format={(v) => fmt.compact(v, c)} /></span>
-                {x.foot}
-                {x.sub && <span style={{ fontSize: 12.5, color: x.hot ? 'var(--berry)' : 'var(--muted)' }}>{x.sub}</span>}
-              </div>
-            </Item>
-          ))}
-        </div>
-      )}
+      <Item><IndicatorCards ind={p.indicators} onOpen={onOpen} /></Item>
       <div className="grid-2e">
         <Item>
           <div className="card card-pad" style={{ height: '100%' }}>
             <div className="card-t" style={{ marginBottom: 8 }}>{tc('details')}</div>
+            <Kv k={t('company')} v={<CompanyTag id={p.companyId} />} />
             <Kv k={tc('client')} v={p.clientName} />
             <Kv k={t('contractInfo')} v={p.contractCode ? <Link className="link-teal" href={`/contracts?open=${p.contractId}`}>{p.contractCode} · {p.contractName}</Link> : t('noContract')} />
+            <Kv k={t('lead')} v={p.leadName ?? '—'} />
+            <Kv k={tc('currency')} v={p.currency} />
             <Kv k={t('start')} v={fmt.date(p.startDate)} />
             <Kv k={t('end')} v={fmt.date(p.endDate)} />
-            <div style={{ padding: '14px 0 4px', display: 'grid', gap: 8 }}>
-              <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 14 }}><span style={{ color: 'var(--muted)' }}>{t('progress')}</span><b className="num">{p.progress}%</b></div>
-              <Progress value={p.progress} />
-            </div>
+            <Kv k={t('risk')} v={tk(p.risk)} />
             {p.description && <p style={{ margin: '16px 0 0', color: 'var(--muted)', fontSize: 14, lineHeight: 1.6, whiteSpace: 'pre-wrap' }}>{p.description}</p>}
           </div>
         </Item>
-        <Item>
-          <div className="card card-pad" style={{ height: '100%' }}>
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
-              <div className="card-t">{t('members')}</div>
-              {canEdit && <button className="btn btn-quiet btn-sm" onClick={() => setAdding(true)}><UserPlus size={14} />{t('addMember')}</button>}
+        {money && m ? (
+          <Item>
+            <div className="card card-pad" style={{ height: '100%' }}>
+              <div className="card-t" style={{ marginBottom: 8 }}>{t('financial')}</div>
+              <Kv k={t('contractValue')} v={<span className="num">{fmt.money(p.amount, c)}</span>} />
+              <Kv k={t('billedL')} v={<span className="num">{fmt.money(m.billed, c)}</span>} />
+              <Kv k={t('applied')} v={<span className="num">{fmt.money(m.applied, c)}</span>} />
+              <Kv k={t('withholdings')} v={<span className="num">{fmt.money(m.withholding, c)}</span>} />
+              <Kv k={t('toBill')} v={<span className="num">{fmt.money(m.toBill, c)}</span>} />
+              <Kv k={t('receivable')} v={<span className="num" style={{ color: Number(m.overdue) > 0 ? 'var(--berry)' : undefined }}>{fmt.money(m.receivable, c)}</span>} />
+              <Kv k={t('costBudget')} v={<span className="num">{fmt.money(m.costBudget, c)}</span>} />
+              <Kv k={t('paidCosts')} v={<span className="num">{fmt.money(m.paidOut, c)}</span>} />
+              <Kv k={t('netCash')} v={<b className="num" style={{ color: Number(m.cash) < 0 ? 'var(--berry)' : undefined }}>{fmt.money(m.cash, c)}</b>} />
             </div>
-            {p.members.length === 0 ? <Empty text={tc('empty')} /> : (
-              <motion.ul layout style={{ listStyle: 'none', margin: 0, padding: 0 }}>
-                <AnimatePresence initial={false}>
-                  {p.members.map((u) => (
-                    <motion.li key={u.id} layout initial={{ opacity: 0, x: -8 }} animate={{ opacity: 1, x: 0 }} exit={{ opacity: 0, x: 8 }}
-                      style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0', borderBottom: '1px solid var(--line)' }}>
-                      <span className="avatar">{u.name.split(' ').map((s) => s[0]).slice(0, 2).join('')}</span>
-                      <span style={{ flex: 1 }}><span style={{ display: 'block', fontWeight: 600, fontSize: 14 }}>{u.name}</span><span style={{ fontSize: 12.5, color: 'var(--muted)' }}>{tr(u.role)}</span></span>
-                      {canEdit && <button className="btn btn-quiet btn-icon btn-sm" aria-label={tc('delete')} onClick={async () => {
-                        try { await api(`/projects/${p.id}/members/${u.id}`, { method: 'DELETE' }); onChange(); } catch (e) { toast(errText(e), 'error'); }
-                      }}><X size={14} /></button>}
-                    </motion.li>
-                  ))}
-                </AnimatePresence>
-              </motion.ul>
-            )}
-          </div>
-        </Item>
+          </Item>
+        ) : (
+          <Item>
+            <div className="card card-pad" style={{ height: '100%', display: 'grid', gap: 10, alignContent: 'start' }}>
+              <div className="card-t">{t('progress')}</div>
+              <span className="serif num" style={{ fontSize: 34 }}>{p.progress}%</span>
+              <Progress value={p.progress} />
+            </div>
+          </Item>
+        )}
       </div>
-      <AddMember open={adding} onClose={() => setAdding(false)} p={p} onDone={onChange} />
+      <Item>
+        <div className="card card-pad">
+          <div className="card-t" style={{ marginBottom: 8 }}>{t('team')}</div>
+          {team.length === 0 ? <Empty text={tc('empty')} /> : (
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+              {team.map((x) => (
+                <span key={x.id} className="co-row" style={{ padding: '8px 12px', borderRadius: 10, background: 'var(--bg-2)', border: '1px solid var(--line)' }}>
+                  <span className="avatar">{x.name.split(' ').map((s) => s[0]).slice(0, 2).join('')}</span>
+                  <span><b style={{ fontSize: 13.5 }}>{x.name}</b><span style={{ display: 'block', fontSize: 12, color: 'var(--muted)' }}>{x.projectRole === 'OTHER' && x.roleLabel ? x.roleLabel : tr(x.projectRole)} · {x.dedication}%</span></span>
+                </span>
+              ))}
+            </div>
+          )}
+        </div>
+      </Item>
     </Stagger>
-  );
-}
-
-function AddMember({ open, onClose, p, onDone }: { open: boolean; onClose(): void; p: ProjectDetail; onDone(): void }) {
-  const t = useTranslations('projects');
-  const tc = useTranslations('common');
-  const tr = useTranslations('roles');
-  const { data: users } = useSWR<(User & { status: string })[]>(open ? '/users' : null);
-  const f = useForm({ userId: '' });
-  const options = users?.filter((u) => u.status === 'ACTIVE' && !p.members.some((m) => m.id === u.id)) ?? [];
-  return (
-    <Dialog open={open} onClose={onClose} title={t('addMember')}
-      footer={<><button className="btn btn-ghost" onClick={onClose}>{tc('cancel')}</button>
-        <button className="btn btn-primary" disabled={!f.values.userId || f.busy} onClick={async () => {
-          const ok = await f.submit((v) => api(`/projects/${p.id}/members`, { body: v }), tc('saved'));
-          if (ok) { f.set('userId', ''); onDone(); onClose(); }
-        }}>{tc('add')}</button></>}>
-      <div style={{ display: 'grid', gap: 12 }}>
-        <Field label={<span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Users size={14} />{t('members')}</span>}>
-          <Select value={f.values.userId} onChange={(e) => f.set('userId', e.target.value)}>
-            <option value="" disabled>—</option>
-            {options.map((u) => <option key={u.id} value={u.id}>{u.name} · {tr(u.role)}</option>)}
-          </Select>
-        </Field>
-        <FormError text={f.formError} />
-      </div>
-    </Dialog>
   );
 }
 

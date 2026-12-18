@@ -13,7 +13,7 @@ import {
 import {
   Area, AuditService, InScope, type AuthUser, type Db, fail, inScope, notFound, RuleException, targetCompany, todayBogota, uniqueViolation,
 } from '../common/common.js';
-import { Cur, DayStr, LedgerService, Money } from '../common/ledger.js';
+import { Cur, DayStr, LedgerService, Money, patchOf } from '../common/ledger.js';
 
 const ClientIn = z.object({
   companyId: z.uuid().nullish(),
@@ -29,7 +29,7 @@ const ClientIn = z.object({
   notes: z.string().max(2000).nullish(),
 });
 /** A client never moves to another company. */
-const ClientPatch = ClientIn.omit({ companyId: true }).partial();
+const ClientPatch = patchOf(ClientIn.omit({ companyId: true }));
 const cleanClient = <T extends { email?: string | null }>(b: T) => ({ ...b, ...(b.email !== undefined ? { email: b.email || null } : {}) });
 const ContactIn = z.object({
   name: z.string().trim().min(2).max(120),
@@ -179,7 +179,7 @@ export class ClientsController {
   }
 
   @Patch(':id/contacts/:cid')
-  async editContact(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Param('cid') cid: string, @Body({ schema: ContactIn.partial() }) b: Partial<z.infer<typeof ContactIn>>) {
+  async editContact(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Param('cid') cid: string, @Body({ schema: patchOf(ContactIn) }) b: Partial<z.infer<typeof ContactIn>>) {
     const cl = await clientInScope(this.db, scope, id);
     const [c] = await this.db.update(contacts).set({ ...b, ...(b.email !== undefined ? { email: b.email || null } : {}) })
       .where(and(eq(contacts.id, cid), eq(contacts.clientId, id))).returning();
@@ -335,7 +335,7 @@ export class ContractsController {
   }
 
   @Patch(':id')
-  async update(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: ContractIn.partial() }) b: Partial<z.infer<typeof ContractIn>>) {
+  async update(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: patchOf(ContractIn) }) b: Partial<z.infer<typeof ContractIn>>) {
     const cur = await this.contractInScope(scope, id);
     const next = { ...cur, ...b };
     fail(checkContract(next));

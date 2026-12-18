@@ -45,6 +45,9 @@ describe('sales pipeline (e2e)', () => {
     expect(r.status).toBe(201);
     expect(r.body).toMatchObject({ type: 'PUBLIC', country: 'Colombia' });
     ids.client = r.body.id;
+    const renamed = await dir.patch(`/clients/${ids.client}`).send({ name: 'Ministerio de Pruebas y Ensayos' });
+    expect(renamed.body).toMatchObject({ type: 'PUBLIC', country: 'Colombia' });
+    await dir.patch(`/clients/${ids.client}`).send({ name: 'Ministerio de Pruebas' });
   });
 
   it('P1.1 opportunity: stages, and a loss needs its reason', async () => {
@@ -54,7 +57,8 @@ describe('sales pipeline (e2e)', () => {
     expect((await dir.patch(`/opportunities/${ids.opp}`).send({ stage: 'LOST' })).body.code).toBe('lossReasonRequired');
     expect((await dir.patch(`/opportunities/${ids.opp}`).send({ probability: 120 })).status).toBe(400);
     const moved = await dir.patch(`/opportunities/${ids.opp}`).send({ stage: 'DIAGNOSIS', probability: 45 });
-    expect(moved.body).toMatchObject({ stage: 'DIAGNOSIS', probability: 45 });
+    // A PATCH changes only what it sends (regression: defaults used to reset the value).
+    expect(moved.body).toMatchObject({ stage: 'DIAGNOSIS', probability: 45, value: '120000000.00', currency: 'COP' });
   });
 
   it('P1.2 quote: totals, send, accept with evidence wins the opportunity', async () => {

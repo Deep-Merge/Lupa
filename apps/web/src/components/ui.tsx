@@ -421,5 +421,5 @@ export function IndicatorButton({ value, empty, size = 'sm', over, onOpen, label
 export function IndicatorTrack({ value, over }: { value: number | null; over?: boolean }) {
   const [w, setW] = useState(0);
   useEffect(() => { const r = requestAnimationFrame(() => setW(value === null ? 0 : Math.max(0, Math.min(100, value)))); return () => cancelAnimationFrame(r); }, [value]);
-  return <div className={`ind-track${over ? ' over' : ''}`}><i style={{ width: w + '%' }} /></div>;
+  return <div className={`ind-track${over ? ' over' : ''}`}><i style={{ transform: `scaleX(${w / 100})` }} /></div>;
 }

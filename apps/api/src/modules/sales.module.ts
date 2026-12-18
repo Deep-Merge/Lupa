@@ -8,12 +8,12 @@ import {
   checkLine, checkQuoteAction, formatMoney, inCompany, lineTotals, normaliseOpportunity, quoteNumber, quoteState, quoteTotals,
   type CompanyScope, type Locale, type QuoteAction, type QuoteLine,
 } from '@lupa/core';
-import { clients, companies, contracts, opportunities, quoteLines, quotes, users } from '../db/schema.js';
+import { changes, clients, companies, contracts, opportunities, projects, quoteLines, quotes, users } from '../db/schema.js';
 import {
   Area, AuditService, InScope, type AuthUser, type Db, fail, inScope, notFound, RuleException, todayBogota, uniqueViolation,
 } from '../common/common.js';
-import { Cur, DayStr, Money } from '../common/ledger.js';
-import { activeCompany, clientInScope } from './clients.module.js';
+import { Cur, DayStr, LedgerService, Money, patchOf } from '../common/ledger.js';
+import { activeCompany, applyAmendment, clientInScope } from './clients.module.js';
 
 const addDays = (d: string, n: number) => {
   const t = new Date(d + 'T12:00:00Z');
@@ -99,7 +99,7 @@ export class OpportunitiesController {
 
   /** Edits and stage moves (the kanban drag uses this too, with the same checks). */
   @Patch(':id')
-  async update(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: OppIn.partial() }) b: Partial<OppBody>) {
+  async update(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: patchOf(OppIn) }) b: Partial<OppBody>) {
     const cur = await this.opp(scope, id);
     if (b.clientId && b.clientId !== cur.clientId) {
       const client = await clientInScope(this.db, scope, b.clientId);
@@ -149,10 +149,67 @@ const ToContract = z.object({
   supervisor: z.string().trim().max(120).nullish(),
 });
 
+const ToAmendment = z.object({
+  reference: z.string().trim().min(2).max(60),
+  effectiveDate: DayStr.optional(),
+});
+
 @Area('quotes')
 @Controller('quotes')
 export class QuotesController {
-  constructor(@InjectDrizzle() private readonly db: Db, private readonly audit: AuditService) {}
+  constructor(@InjectDrizzle() private readonly db: Db, private readonly audit: AuditService, private readonly ledger: LedgerService) {}
+
+  /**
+   * "Cotizar cambio": a draft quote for a project change, to the project's client and in its currency.
+   * Accepted, it becomes an amendment (addition) of the project's contract.
+   */
+  @Post('from-change/:changeId')
+  async fromChange(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('changeId') changeId: string) {
+    const [c] = await this.db.select().from(changes).where(eq(changes.id, changeId));
+    if (!c) throw notFound();
+    const p = await this.ledger.project(u, scope, c.projectId);
+    if (!p.contractId) fail('amendmentProjectContract');
+    const today = todayBogota();
+    const value = Number(c.quotedValue) > 0 ? c.quotedValue : '0';
+    for (let attempt = 0; ; attempt++) {
+      try {
+        return await this.db.transaction(async (tx) => {
+          const number = await this.nextNumber(tx, p.companyId, Number(today.slice(0, 4)));
+          const total = quoteTotals([{ description: c.name, quantity: '1', unitPrice: value, discountPct: '0', taxPct: '0' }]);
+          const [q] = await tx.insert(quotes).values({
+            companyId: p.companyId, clientId: p.clientId, concept: `${p.code} · ${c.name}`, currency: p.currency, issueDate: today, validUntil: addDays(today, 30),
+            number, version: 1, status: 'DRAFT', createdBy: u.id, changeId: c.id, notes: c.scope,
+            subtotal: total.subtotal, discount: total.discount, tax: total.tax, total: total.total,
+          }).returning();
+          await tx.update(quotes).set({ rootId: q.id }).where(eq(quotes.id, q.id));
+          await tx.insert(quoteLines).values({ quoteId: q.id, position: 0, description: c.name, quantity: '1', unitPrice: value, discountPct: '0', taxPct: '0' });
+          if (c.status === 'ANALYSIS') await tx.update(changes).set({ status: 'QUOTED' }).where(eq(changes.id, c.id));
+          await this.audit.log(u, 'create', 'quote', q.id, `${q.number} · ${q.concept}`, undefined, { companyId: q.companyId, tx });
+          return q;
+        });
+      } catch (e) {
+        if (uniqueViolation(e) === 'quotes_number_uq' && attempt < 3) continue;
+        throw e;
+      }
+    }
+  }
+
+  /** Accepted change quote → addition to the project's contract, applied to the project too. */
+  @Post(':id/amendment')
+  async toAmendment(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: ToAmendment }) b: z.infer<typeof ToAmendment>) {
+    const q = await this.guard(scope, id, 'toAmendment');
+    const [c] = await this.db.select().from(changes).where(eq(changes.id, q.changeId!));
+    if (!c) throw notFound();
+    const [p] = await this.db.select().from(projects).where(eq(projects.id, c.projectId));
+    if (!p?.contractId) fail('amendmentProjectContract');
+    const a = await applyAmendment(this.db, this.audit, u, p.contractId!, {
+      type: 'ADDITION', reference: b.reference, amount: q.total, projectId: p.id, effectiveDate: b.effectiveDate ?? todayBogota(),
+      reason: `${c.name} (${q.number} v${q.version})`, evidence: q.evidence ?? q.number, quoteId: q.id, newEndDate: null,
+    }, todayBogota());
+    await this.db.update(quotes).set({ amendmentId: a.id }).where(eq(quotes.id, id));
+    await this.db.update(changes).set({ amendmentId: a.id, status: c.status === 'QUOTED' || c.status === 'ANALYSIS' ? 'APPROVED' : c.status }).where(eq(changes.id, c.id));
+    return a;
+  }
 
   @Get()
   async list(@InScope() scope: CompanyScope, @Query('cutoff') cutoffQ?: string) {

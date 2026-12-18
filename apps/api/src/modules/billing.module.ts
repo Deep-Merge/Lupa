@@ -7,7 +7,7 @@ import PDFDocument from 'pdfkit';
 import { checkBill, checkInstalment, formatMoney, type BillStatus, type CompanyScope, type Locale } from '@lupa/core';
 import { billSupports, bills, clients, companies, contracts, instalments, payments, projects } from '../db/schema.js';
 import { Area, AuditService, InScope, type AuthUser, type Db, fail, inScope, notFound, todayBogota } from '../common/common.js';
-import { DayStr, LedgerService, Money } from '../common/ledger.js';
+import { DayStr, LedgerService, Money, patchOf } from '../common/ledger.js';
 import { amountInWords } from '../common/words.js';
 
 const InstalmentIn = z.object({
@@ -79,7 +79,7 @@ export class BillingController {
   }
 
   @Patch('instalments/:id')
-  async editInstalment(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: InstalmentIn.partial() }) b: Partial<z.infer<typeof InstalmentIn>>) {
+  async editInstalment(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: patchOf(InstalmentIn) }) b: Partial<z.infer<typeof InstalmentIn>>) {
     const [cur] = await this.db.select().from(instalments).where(eq(instalments.id, id));
     if (!cur) throw notFound();
     const p = await this.ledger.project(u, scope, cur.projectId);
