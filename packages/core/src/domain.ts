@@ -39,6 +39,9 @@ export interface Payment {
   date: Day;
   reference: string;
   status: PaymentStatus;
+  /** Set when reversed: the payment counted until this day if it had been confirmed. */
+  reversalDate?: Day | null;
+  originalStatus?: PaymentStatus | null;
 }
 
 export interface Expense {
@@ -52,10 +55,20 @@ export interface Expense {
 /** Only confirmed or reconciled payments count. Recorded ones wait; reversed ones never count. */
 export const counts = (p: Pick<Payment, 'status'>) => p.status === 'CONFIRMED' || p.status === 'RECONCILED';
 
+/**
+ * Effective at a cut-off: confirmed or reconciled and dated on or before it. A reversed payment
+ * that had been confirmed still counts at cut-offs before its reversal date, so past figures stay put.
+ */
+export function effective(p: Pick<Payment, 'status' | 'date' | 'reversalDate' | 'originalStatus'>, cutoff: Day): boolean {
+  if (p.date > cutoff) return false;
+  if (counts(p)) return true;
+  return p.status === 'REVERSED' && !!p.originalStatus && counts({ status: p.originalStatus }) && !!p.reversalDate && p.reversalDate > cutoff;
+}
+
 /** What has been settled on an instalment: cash received plus withholding. */
 export function credits(i: Instalment, payments: readonly Payment[], cutoff: Day): Decimal {
   return sum(
-    payments.filter((p) => p.instalmentId === i.id && p.direction === 'IN' && counts(p) && p.date <= cutoff),
+    payments.filter((p) => p.instalmentId === i.id && p.direction === 'IN' && effective(p, cutoff)),
     (p) => D(p.amount).plus(D(p.withholding)),
   );
 }
@@ -127,7 +140,7 @@ export function metrics(l: Ledger, cutoff: Day): Metrics {
   const ids = new Set(l.projects.map((p) => p.id));
   const ins = l.instalments.filter((i) => ids.has(i.projectId) && i.status !== 'CANCELLED');
   const issued = ins.filter((i) => isIssued(i, cutoff));
-  const moved = l.payments.filter((p) => ids.has(p.projectId) && counts(p) && p.date <= cutoff);
+  const moved = l.payments.filter((p) => ids.has(p.projectId) && effective(p, cutoff));
   const inflow = moved.filter((p) => p.direction === 'IN');
   const outflow = moved.filter((p) => p.direction === 'OUT');
 
@@ -177,7 +190,7 @@ export function monthlyFlow(l: Ledger, cutoff: Day, months = 6): { month: string
     keys.push(`${d.getUTCFullYear()}-${String(d.getUTCMonth() + 1).padStart(2, '0')}`);
   }
   return keys.map((month) => {
-    const ps = l.payments.filter((p) => ids.has(p.projectId) && counts(p) && p.date <= cutoff && p.date.startsWith(month));
+    const ps = l.payments.filter((p) => ids.has(p.projectId) && effective(p, cutoff) && p.date.startsWith(month));
     return {
       month,
       in: sum(ps.filter((p) => p.direction === 'IN'), (p) => p.amount).toFixed(2),

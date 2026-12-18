@@ -1,14 +1,14 @@
 import { Body, Controller, Get, HttpCode, Module, Param, Patch, Post, Query } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { CurrentUser } from '@nestjs/authentication';
-import { and, asc, desc, eq, type SQL } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, ne, type SQL } from 'drizzle-orm';
 import { ForbiddenException } from '@nestjs/common';
 import { z } from 'zod';
 import {
-  PAYMENT_FLOW, checkPayment, checkPaymentEdit, checkReversal, sharedEditable, sharedVisible, type CompanyScope, type Payment,
+  D, PAYMENT_FLOW, checkPayment, checkPaymentEdit, checkReceipt, checkReversalOf, sharedEditable, sharedVisible, withholdingTotal, type CompanyScope, type Payment,
 } from '@lupa/core';
-import { clients, expenses, instalments, payments, projects, teamMembers } from '../db/schema.js';
-import { Area, AuditService, InScope, type AuthUser, type Db, fail, inScope, notFound } from '../common/common.js';
+import { bills, clients, expenses, instalments, payments, projects, teamMembers } from '../db/schema.js';
+import { Area, AuditService, InScope, type AuthUser, type Db, fail, inScope, notFound, todayBogota } from '../common/common.js';
 import { DayStr, LedgerService, Money, MoneyOpt, patchOf } from '../common/ledger.js';
 
 const PaymentIn = z.object({
@@ -16,17 +16,36 @@ const PaymentIn = z.object({
   direction: z.enum(['IN', 'OUT']).default('IN'),
   instalmentId: z.uuid().nullish(),
   teamMemberId: z.uuid().nullish(),
-  amount: Money,
-  withholding: MoneyOpt,
+  /** Cash received in bank; may be 0 when withholdings alone settle the bill. */
+  amount: MoneyOpt,
+  /** Legacy single withholding; the three below take precedence. */
+  withholding: Money.optional(),
+  retefuente: Money.optional(),
+  reteica: Money.optional(),
+  reteiva: Money.optional(),
   date: DayStr,
   reference: z.string().trim().min(2).max(80),
   method: z.string().trim().max(40).nullish(),
   notes: z.string().max(1000).nullish(),
+  /** Record it already confirmed (the form's "Confirmado"). */
+  confirmed: z.boolean().optional(),
 });
+type PaymentBody = z.infer<typeof PaymentIn>;
+
+/** Splits the body into the three withholdings plus their total. */
+function withholdings(b: Partial<PaymentBody>, cur?: typeof payments.$inferSelect) {
+  const three = b.retefuente !== undefined || b.reteica !== undefined || b.reteiva !== undefined;
+  const w = three || !b.withholding
+    ? { retefuente: b.retefuente ?? cur?.retefuente ?? '0', reteica: b.reteica ?? cur?.reteica ?? '0', reteiva: b.reteiva ?? cur?.reteiva ?? '0' }
+    : { retefuente: b.withholding, reteica: '0', reteiva: '0' };
+  return { ...w, withholding: withholdingTotal(w) };
+}
 
 const StatusIn = z.object({
   status: z.enum(['CONFIRMED', 'RECONCILED', 'REVERSED']),
   reason: z.string().max(500).optional(),
+  /** Reversal date: between the payment and today. Defaults to today. */
+  date: DayStr.optional(),
 });
 
 /** Payments of one company: references are unique per company, not across the group. */
@@ -57,19 +76,36 @@ export class PaymentsController {
       .leftJoin(teamMembers, eq(teamMembers.id, payments.teamMemberId))
       .where(conds.length ? and(...conds) : undefined)
       .orderBy(desc(payments.date), desc(payments.createdAt));
-    return rows.map(({ p, ...r }) => ({ ...p, ...r }));
+    const insIds = [...new Set(rows.map((r) => r.p.instalmentId).filter((x): x is string => !!x))];
+    const bs = insIds.length ? await this.db.select({ id: bills.id, instalmentId: bills.instalmentId, number: bills.number }).from(bills).where(and(inArray(bills.instalmentId, insIds), ne(bills.status, 'CANCELLED'))) : [];
+    return rows.map(({ p, ...r }) => {
+      const b = bs.find((x) => x.instalmentId === p.instalmentId);
+      return { ...p, ...r, billId: b?.id ?? null, billNumber: b?.number ?? null };
+    });
   }
 
-  private async check(x: z.infer<typeof PaymentIn> & { id?: string }, companyId: string) {
+  /**
+   * The ledger rules (reference unique per company, no overpayment counting recorded payments too)
+   * and, for income against a bill, the dates: on or after the bill's issue date and not after today.
+   */
+  private async check(x: Omit<PaymentBody, 'withholding'> & { withholding: string; id?: string }, companyId: string) {
     const inst = x.instalmentId ? (await this.db.select().from(instalments).where(eq(instalments.id, x.instalmentId)))[0] ?? null : null;
-    fail(checkPayment(x, inst, await companyPayments(this.db, companyId)));
+    const all = await companyPayments(this.db, companyId);
+    fail(checkPayment(x, inst, all));
+    if (inst && x.direction !== 'OUT') {
+      const others = all.filter((p) => p.id !== x.id && p.instalmentId === inst.id && p.status !== 'REVERSED');
+      const bal = D(inst.amount).minus(others.reduce((a, p) => a.plus(D(p.amount)).plus(D(p.withholding)), D(0))).toFixed(2);
+      fail(checkReceipt({ amount: x.amount, date: x.date, retefuente: x.retefuente ?? '0', reteica: x.reteica ?? '0', reteiva: x.reteiva ?? '0' }, { issueDate: inst.issueDate, balance: bal }, todayBogota()));
+    }
   }
 
   @Post()
-  async create(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Body({ schema: PaymentIn }) b: z.infer<typeof PaymentIn>) {
+  async create(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Body({ schema: PaymentIn }) b: PaymentBody) {
     const pr = await this.ledger.project(u, scope, b.projectId);
-    await this.check(b, pr.companyId);
-    const [p] = await this.db.insert(payments).values({ ...b, status: 'RECORDED', createdBy: u.id }).returning();
+    const w = b.direction === 'OUT' ? { retefuente: '0', reteica: '0', reteiva: '0', withholding: '0' } : withholdings(b);
+    const { confirmed, ...rest } = b;
+    await this.check({ ...rest, ...w }, pr.companyId);
+    const [p] = await this.db.insert(payments).values({ ...rest, ...w, status: confirmed ? 'CONFIRMED' : 'RECORDED', createdBy: u.id }).returning();
     await this.audit.log(u, 'create', 'payment', p.id, `${p.direction} ${p.amount} ${p.reference}`, undefined, { companyId: pr.companyId });
     return p;
   }
@@ -82,15 +118,17 @@ export class PaymentsController {
 
   /** Only a recorded payment can still be edited. */
   @Patch(':id')
-  async edit(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: patchOf(PaymentIn) }) b: Partial<z.infer<typeof PaymentIn>>) {
+  async edit(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: patchOf(PaymentIn) }) b: Partial<PaymentBody>) {
     const { cur, pr } = await this.payment(u, scope, id);
     fail(checkPaymentEdit(cur));
     if (b.projectId && b.projectId !== cur.projectId) {
       const next = await this.ledger.project(u, scope, b.projectId);
       if (next.companyId !== pr.companyId) fail('companyLocked');
     }
-    await this.check({ ...cur, ...b, id } as z.infer<typeof PaymentIn> & { id: string }, pr.companyId);
-    const [p] = await this.db.update(payments).set(b).where(eq(payments.id, id)).returning();
+    const { confirmed, ...rest } = b;
+    const w = withholdings(rest, cur);
+    await this.check({ ...cur, ...rest, ...w, id } as Omit<PaymentBody, 'withholding'> & { withholding: string; id: string }, pr.companyId);
+    const [p] = await this.db.update(payments).set({ ...rest, ...w, ...(confirmed ? { status: 'CONFIRMED' as const } : {}) }).where(eq(payments.id, id)).returning();
     await this.audit.log(u, 'update', 'payment', id, p.reference, b, { companyId: pr.companyId });
     return p;
   }
@@ -101,9 +139,12 @@ export class PaymentsController {
   async status(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: StatusIn }) b: z.infer<typeof StatusIn>) {
     const { cur, pr } = await this.payment(u, scope, id);
     if (!PAYMENT_FLOW[cur.status].includes(b.status)) fail('badTransition');
-    if (b.status === 'REVERSED') fail(checkReversal(b.reason));
+    const today = todayBogota();
+    const reversalDate = b.date ?? today;
+    if (b.status === 'REVERSED') fail(checkReversalOf(cur, b.reason, reversalDate, today));
+    // The original is kept: its status before the reversal and the reversal date say until when it counted.
     const [p] = await this.db.update(payments).set(
-      b.status === 'REVERSED' ? { status: 'REVERSED', reversalReason: b.reason!.trim(), reversedAt: new Date() } : { status: b.status },
+      b.status === 'REVERSED' ? { status: 'REVERSED', originalStatus: cur.status, reversalDate, reversalReason: b.reason!.trim(), reversedAt: new Date() } : { status: b.status },
     ).where(eq(payments.id, id)).returning();
     await this.audit.log(u, `status:${b.status}`, 'payment', id, `${p.reference}${b.reason ? ' · ' + b.reason : ''}`, undefined, { companyId: pr.companyId });
     return p;

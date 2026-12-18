@@ -114,7 +114,7 @@ async function main() {
 
   type Pay = typeof s.payments.$inferInsert;
   const pin = (project: typeof pgn, i: string, amount: string, withholding: string, date: string, reference: string, status: Pay['status'] = 'RECONCILED'): Pay =>
-    ({ projectId: project.id, direction: 'IN', instalmentId: find(project, i).id, amount, withholding, date, reference, status, method: 'Transferencia', createdBy: fin.id });
+    ({ projectId: project.id, direction: 'IN', instalmentId: find(project, i).id, amount, withholding, retefuente: withholding, date, reference, status, method: 'Transferencia', createdBy: fin.id });
   await db.insert(s.payments).values([
     pin(pgn, 'Anticipo', '11520000', '480000', '2026-07-02', 'TRX-PGN-0702'),
     pin(pgn, 'Entrega 1', '13440000', '560000', '2026-09-28', 'TRX-PGN-0928'),
@@ -156,7 +156,7 @@ async function main() {
   /* Cuentas de cobro with their radicado status */
   const bill = async (project: typeof pgn, i: string, n: number, status: typeof s.bills.$inferInsert['status'], filingNumber: string | null, filedAt: string | null, allDone: boolean) => {
     const inst = find(project, i);
-    const [b] = await db.insert(s.bills).values({ projectId: project.id, instalmentId: inst.id, number: `CC-${project.code}-${String(n).padStart(3, '0')}`, amount: inst.amount, issueDate: inst.issueDate, concept: inst.name, status, filingNumber, filedAt }).returning();
+    const [b] = await db.insert(s.bills).values({ projectId: project.id, instalmentId: inst.id, number: `CC-${project.code}-${String(n).padStart(3, '0')}`, amount: inst.amount, taxBase: inst.amount, issueDate: inst.issueDate, dueDate: inst.dueDate, concept: inst.name, status, filingNumber, filedAt }).returning();
     await db.insert(s.billSupports).values((['REPORT', 'SUPERVISOR_CERT', 'PILA', 'RUT'] as const).map((kind, k) => ({ billId: b.id, kind, done: allDone || k >= 2 })));
   };
   await bill(pgn, 'Anticipo', 1, 'ACCEPTED', 'E-2026-118-0412', '2026-06-08', true);

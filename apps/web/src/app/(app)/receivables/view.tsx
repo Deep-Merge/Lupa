@@ -1,32 +1,45 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import Link from 'next/link';
-import { useRouter } from 'next/navigation';
 import useSWR from 'swr';
 import { useTranslations } from 'next-intl';
-import { Download } from 'lucide-react';
-import { AGING_BUCKETS } from '@lupa/core';
+import { AlertTriangle, Download, FilePlus2, FileText } from 'lucide-react';
+import { AGING_BUCKETS, canWrite } from '@lupa/core';
 import { qs, withCompany } from '@/lib/api';
 import { useFmt, usePrefs } from '@/lib/providers';
-import type { ReceivablesData } from '@/lib/types';
+import type { CommitmentRow, CommitmentStatus, ReceivablesData } from '@/lib/types';
+import { useMe } from '@/components/shell';
 import { AgingBars } from '@/components/charts';
-import { BillBadge, Counter, DataTable, ErrorState, Item, LoadingCards, PageHeader, Stagger, StateBadge } from '@/components/ui';
+import { BillDialog, BillForm, CommitmentForm, type BillFormValue } from '@/components/bill-detail';
+import { Badge, BillBadge, Counter, DataTable, ErrorState, Item, LoadingCards, PageHeader, Segmented, Stagger, StateBadge } from '@/components/ui';
 import { CompanyTag } from '@/components/company';
+
+const COMMIT_TONE: Record<CommitmentStatus, string> = { PENDING: 'amber', KEPT: 'teal', BROKEN: 'berry', CANCELLED: 'plain' };
 
 export default function Receivables() {
   const t = useTranslations('receivables');
   const td = useTranslations('dashboard');
   const tc = useTranslations('common');
   const ta = useTranslations('enums.aging');
+  const tcs = useTranslations('enums.commitmentStatus');
   const tpj = useTranslations('projects');
   const fmt = useFmt();
-  const router = useRouter();
   const p = usePrefs();
+  const me = useMe();
+  const role = me?.user.role;
+  const can = (a: Parameters<typeof canWrite>[1]) => !!role && canWrite(role, a);
   const { data, error, mutate } = useSWR<ReceivablesData>(`/receivables${qs({ currency: p.currency, cutoff: p.cutoff, clientId: p.clientId })}`);
+  const { data: coms, mutate: mutateComs } = useSWR<CommitmentRow[]>(`/commitments${qs({ cutoff: p.cutoff })}`);
   const [overdueOnly, setOverdueOnly] = useState(false);
+  const [open, setOpen] = useState<string | null>(null);
+  const [form, setForm] = useState<BillFormValue | null>(null);
+  const [cFilter, setCFilter] = useState<'OPEN' | 'ALL'>('OPEN');
+  const [editC, setEditC] = useState<CommitmentRow | null>(null);
   const rows = useMemo(() => (data?.rows ?? []).filter((r) => !overdueOnly || r.daysLate > 0), [data, overdueOnly]);
   const c = p.currency;
+  const myComs = (coms ?? []).filter((x) => (x.currency ?? 'COP') === c && (cFilter === 'ALL' || x.state === 'PENDING' || x.state === 'BROKEN'));
+  const balanceOf = (billId: string) => data?.rows.find((r) => r.billId === billId)?.balance ?? '0';
+  const changed = () => { mutate(); mutateComs(); };
 
   return (
     <>
@@ -35,7 +48,7 @@ export default function Receivables() {
       )} />
       {error ? <ErrorState onRetry={() => mutate()} /> : !data ? <LoadingCards n={4} /> : (
         <Stagger style={{ display: 'grid', gap: 18 }}>
-          <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))' }}>
+          <div className="grid-kpi">
             {[
               { k: td('receivable'), v: data.summary.receivable },
               { k: td('overdue'), v: data.summary.overdue, hot: true },
@@ -46,6 +59,7 @@ export default function Receivables() {
                 <div className="card card-pad" style={{ display: 'grid', gap: 8 }}>
                   <span style={{ fontSize: 13.5, color: 'var(--muted)' }}>{x.k}</span>
                   <span style={{ fontSize: 27, fontWeight: 650, letterSpacing: '-0.02em', color: x.hot && Number(x.v) > 0 ? 'var(--berry)' : undefined }}><Counter value={Number(x.v)} format={(v) => fmt.compact(v, c)} /></span>
+                  {x.hot && (data.summary.brokenCommitments ?? 0) > 0 && <span style={{ fontSize: 12.5, color: 'var(--berry)', display: 'inline-flex', gap: 5, alignItems: 'center' }}><AlertTriangle size={13} />{t('kpiBroken')}: {data.summary.brokenCommitments}</span>}
                 </div>
               </Item>
             ))}
@@ -57,7 +71,7 @@ export default function Receivables() {
             </div>
           </Item>
           <Item>
-            <DataTable rows={rows} onRow={(r) => router.push(`/projects/${r.projectId}?tab=billing`)} empty={t('noRows')} search={(r) => `${r.projectName} ${r.clientName} ${r.name} ${r.billNumber ?? ''} ${r.filingNumber ?? ''}`} initialSort={{ key: 'late', dir: -1 }}
+            <DataTable rows={rows} onRow={(r) => r.billId && setOpen(r.billId)} empty={t('noRows')} search={(r) => `${r.projectName} ${r.clientName} ${r.name} ${r.billNumber ?? ''} ${r.filingNumber ?? ''}`} initialSort={{ key: 'late', dir: -1 }}
               toolbar={<label className="switch-row"><input type="checkbox" checked={overdueOnly} onChange={(e) => setOverdueOnly(e.target.checked)} />{t('overdueOnly')}</label>}
               cols={[
                 { key: 'proj', label: tc('project'), sort: (r) => r.projectName, render: (r) => <div><div style={{ fontWeight: 600 }}>{r.projectName}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}><CompanyTag id={r.companyId} />{r.clientName} · {r.name}</div></div> },
@@ -65,21 +79,55 @@ export default function Receivables() {
                 { key: 'due', label: tpj('dueDate'), sort: (r) => r.dueDate, render: (r) => <span className="num">{fmt.date(r.dueDate)}</span> },
                 { key: 'late', label: t('daysLate'), align: 'r', sort: (r) => r.daysLate, render: (r) => <span className="num" style={{ fontWeight: 600, color: r.daysLate > 0 ? 'var(--berry)' : 'var(--muted)' }}>{r.daysLate > 0 ? r.daysLate : '—'}</span> },
                 { key: 'bal', label: td('balance'), align: 'r', sort: (r) => Number(r.balance), render: (r) => <span className="num" style={{ fontWeight: 650 }}>{fmt.money(r.balance, c)}</span> },
+                { key: 'com', label: t('commitment'), hideSm: true, render: (r) => r.commitment ? <div style={{ display: 'grid', gap: 3, justifyItems: 'start' }}><Badge value={COMMIT_TONE[r.commitment.state]} label={tcs(r.commitment.state)} /><span className="num" style={{ fontSize: 12, color: 'var(--muted)' }}>{fmt.date(r.commitment.promisedDate)}</span></div> : '—' },
                 { key: 'st', label: tc('status'), render: (r) => <StateBadge state={r.state} /> },
               ]} />
           </Item>
-          {data.toBill.length > 0 && (
+
+          <div className="grid-2e">
             <Item>
-              <h2 className="section-t">{t('toBillTitle')}</h2>
-              <DataTable rows={data.toBill} onRow={(r) => router.push(`/projects/${r.projectId}?tab=billing`)} cols={[
-                { key: 'proj', label: tc('project'), render: (r) => <div><Link className="link-teal" href={`/projects/${r.projectId}?tab=billing`}>{r.projectName}</Link><div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{r.name}</div></div> },
-                { key: 'issue', label: tc('date'), render: (r) => <span className="num">{fmt.date(r.issueDate)}</span> },
-                { key: 'amt', label: tc('amount'), align: 'r', render: (r) => <span className="num" style={{ fontWeight: 600 }}>{fmt.money(r.amount, c)}</span> },
-              ]} />
+              <section className="card card-pad" style={{ height: '100%' }}>
+                <div className="card-t" style={{ marginBottom: 10 }}>{t('toBillTitle')}</div>
+                {data.toBill.length === 0 ? <p className="hint" style={{ margin: 0 }}>{tc('empty')}</p> : data.toBill.map((i) => (
+                  <div key={i.id} className="sup-row">
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ display: 'block', fontWeight: 600, fontSize: 13.5 }}>{i.projectName}</span>
+                      <span className="sub" style={{ fontSize: 12.5 }}>{i.name} · {fmt.date(i.issueDate)}</span>
+                    </span>
+                    <span className="num" style={{ fontWeight: 600 }}>{fmt.compact(i.amount, c)}</span>
+                    {i.draftBillId ? (
+                      <button className="btn btn-quiet btn-sm" onClick={() => setOpen(i.draftBillId!)}><FileText size={13} />{t('draftExists', { n: i.draftNumber ?? '' })}</button>
+                    ) : can('billing') && (
+                      <button className="btn btn-ghost btn-sm" onClick={() => setForm({ mode: 'new', instalment: i, project: { code: i.projectCode ?? '', companyId: i.companyId }, currency: c })}><FilePlus2 size={13} />{t('createBill')}</button>
+                    )}
+                  </div>
+                ))}
+              </section>
             </Item>
-          )}
+            <Item>
+              <section className="card card-pad" style={{ height: '100%' }}>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 10, marginBottom: 10, flexWrap: 'wrap' }}>
+                  <span className="card-t">{t('commitments')}</span>
+                  <Segmented<'OPEN' | 'ALL'> size="sm" value={cFilter} onChange={setCFilter} options={[{ value: 'OPEN', label: tcs('PENDING') }, { value: 'ALL', label: tc('all') }]} />
+                </div>
+                {!coms ? <LoadingCards n={1} h={60} /> : myComs.length === 0 ? <p className="hint" style={{ margin: 0 }}>{t('noCommitments')}</p> : myComs.map((x) => (
+                  <button key={x.id} type="button" className="sup-row plain-btn" style={{ width: '100%', textAlign: 'left' }} disabled={!can('receivables') || x.status === 'KEPT' || x.status === 'CANCELLED'} onClick={() => setEditC(x)}>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ display: 'block', fontWeight: 600, fontSize: 13.5 }}><span className="num">{x.billNumber}</span> · {x.clientName}</span>
+                      <span className="sub num" style={{ fontSize: 12.5 }}>{fmt.money(x.amount, c)} · {t('promisedDate')} {fmt.date(x.promisedDate)}{x.ownerName ? ` · ${x.ownerName}` : ''}</span>
+                    </span>
+                    <Badge value={COMMIT_TONE[x.state]} label={tcs(x.state)} />
+                  </button>
+                ))}
+                <p className="hint" style={{ margin: '10px 0 0' }}>{t('brokenNote')}</p>
+              </section>
+            </Item>
+          </div>
         </Stagger>
       )}
+      <BillDialog id={open} onClose={() => setOpen(null)} onChanged={changed} canBill={can('billing')} canPay={can('payments')} canCollect={can('receivables')} />
+      <BillForm value={form} onClose={() => setForm(null)} onDone={(b) => { changed(); setOpen(b.id); }} />
+      <CommitmentForm bill={editC ? { id: editC.billId, balance: balanceOf(editC.billId), currency: c, number: editC.billNumber ?? '' } : null} value={editC} onClose={() => setEditC(null)} onDone={changed} />
     </>
   );
 }

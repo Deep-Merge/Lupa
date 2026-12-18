@@ -46,8 +46,27 @@ export type IndicatorKey = keyof Indicators;
 
 export interface InstalmentRow { id: string; projectId: string; name: string; amount: string; issueDate: string; dueDate: string; status: 'PLANNED' | 'ISSUED' | 'CANCELLED'; state: InstalmentState; settled: string; balance: string }
 export interface BillSupport { id: string; billId: string; kind: 'REPORT' | 'SUPERVISOR_CERT' | 'PILA' | 'RUT' | 'OTHER'; done: boolean; documentId: string | null }
-export interface BillRow { id: string; companyId?: string; projectId: string; instalmentId: string; number: string; amount: string; issueDate: string; concept: string | null; status: BillStatus; filingNumber: string | null; filedAt: string | null; observation: string | null; supports?: BillSupport[]; projectName?: string; projectCode?: string; currency?: Currency; clientName?: string; instalmentName?: string; dueDate?: string; supportsDone?: number; supportsTotal?: number }
-export interface PaymentRow { id: string; companyId?: string; projectId: string; direction: 'IN' | 'OUT'; instalmentId: string | null; teamMemberId: string | null; expenseId: string | null; amount: string; withholding: string; date: string; reference: string; method: string | null; notes: string | null; status: PaymentStatus; reversalReason: string | null; projectName?: string; projectCode?: string; currency?: Currency; clientName?: string; instalmentName?: string | null; teamMemberName?: string | null }
+export type BillDocType = 'BILL' | 'EINVOICE';
+export type BillCollection = 'PAID' | 'OVERDUE' | 'CURRENT';
+export type CommitmentStatus = 'PENDING' | 'KEPT' | 'BROKEN' | 'CANCELLED';
+export interface BillRow {
+  id: string; companyId?: string; projectId: string; instalmentId: string; number: string; amount: string; taxBase?: string; vat?: string; docType?: BillDocType; issueDate: string; dueDate?: string | null;
+  concept: string | null; notes?: string | null; status: BillStatus; filingNumber: string | null; filedAt: string | null; observation: string | null; cancelReason?: string | null; issuedAt?: string | null;
+  supports?: BillSupport[]; projectName?: string; projectCode?: string; currency?: Currency; clientName?: string; instalmentName?: string;
+  supportsDone?: number; supportsTotal?: number; paid?: string; balance?: string; collection?: BillCollection | null; brokenCommitments?: number;
+}
+export interface BillSupportFull extends BillSupport { documentId: string | null; docName: string | null; version: number; fileName: string | null; size: number | null; uploadedAt: string | null }
+export interface CommitmentRow {
+  id: string; billId: string; projectId: string; contactDate: string; promisedDate: string; amount: string; ownerId: string | null; ownerName: string | null; status: CommitmentStatus; state: CommitmentStatus; notes: string | null;
+  billNumber?: string; projectName?: string; companyId?: string; currency?: Currency; clientName?: string;
+}
+export interface BillDetail extends Omit<BillRow, 'supports'> {
+  instalment: { id: string; name: string; amount: string; issueDate: string; dueDate: string; status: string };
+  client: { id: string; name: string; taxId: string | null }; project: { id: string; name: string; code: string; currency: Currency; companyId: string };
+  paid: string; balance: string; actions: ('issue' | 'file' | 'accept' | 'observe' | 'correct' | 'cancel')[];
+  supports: BillSupportFull[]; payments: PaymentRow[]; commitments: CommitmentRow[]; deliverables: { id: string; name: string; status: DeliverableStatus; acceptedAt: string | null }[];
+}
+export interface PaymentRow { id: string; companyId?: string; projectId: string; direction: 'IN' | 'OUT'; instalmentId: string | null; teamMemberId: string | null; expenseId: string | null; amount: string; withholding: string; retefuente?: string; reteica?: string; reteiva?: string; date: string; reference: string; method: string | null; notes: string | null; status: PaymentStatus; reversalReason: string | null; reversalDate?: string | null; originalStatus?: PaymentStatus | null; billId?: string | null; billNumber?: string | null; projectName?: string; projectCode?: string; currency?: Currency; clientName?: string; instalmentName?: string | null; teamMemberName?: string | null }
 export interface ExpenseRow { id: string; companyId?: string; projectId: string; category: 'STAFF' | 'INFRASTRUCTURE' | 'THIRD_PARTY' | 'TOOLS' | 'OTHER'; description: string; payee: string | null; teamMemberId: string | null; amount: string; date: string; status: 'PENDING' | 'APPROVED' | 'REJECTED'; projectName?: string; projectCode?: string; currency?: Currency; teamMemberName?: string | null }
 export interface DocVersion { id: string; documentId: string; version: number; fileName: string; mime: string; size: number; uploadedAt: string }
 export interface DocumentRow { id: string; projectId: string; kind: DocumentKind; name: string; required: boolean; dueDate: string | null; currentVersion: number; versions: DocVersion[] }
@@ -97,9 +116,9 @@ export interface TeamMember { id: string; name: string; specialty: string | null
 
 export interface ReceivablesData {
   currency: Currency; cutoff: string;
-  summary: { receivable: string; overdue: string; current: string; toBill: string; aging: Record<AgingBucket, string> };
-  rows: { id: string; name: string; companyId: string; projectId: string; projectName: string; projectCode: string; clientName: string; amount: string; balance: string; issueDate: string; dueDate: string; daysLate: number; bucket: AgingBucket; state: InstalmentState; billNumber: string | null; billStatus: BillStatus | null; filingNumber: string | null }[];
-  toBill: { id: string; name: string; projectId: string; projectName: string; amount: string; issueDate: string; dueDate: string }[];
+  summary: { receivable: string; overdue: string; current: string; toBill: string; aging: Record<AgingBucket, string>; brokenCommitments?: number };
+  rows: { id: string; name: string; companyId: string; projectId: string; projectName: string; projectCode: string; clientName: string; amount: string; balance: string; issueDate: string; dueDate: string; daysLate: number; bucket: AgingBucket; state: InstalmentState; billId: string | null; billNumber: string | null; billStatus: BillStatus | null; filingNumber: string | null; commitment: { id: string; promisedDate: string; amount: string; state: CommitmentStatus } | null }[];
+  toBill: { id: string; name: string; companyId?: string | null; projectId: string; projectName: string; projectCode?: string; amount: string; issueDate: string; dueDate: string; draftBillId?: string | null; draftNumber?: string | null }[];
 }
 
 /* ───────── Operations (M3) ───────── */

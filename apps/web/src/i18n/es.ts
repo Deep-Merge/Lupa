@@ -1,6 +1,7 @@
 /** Español (Colombia). Source catalogue: en.ts must have the same keys. */
 const es = {
   common: {
+    openNewTab: 'Abrir en otra pestaña',
     save: 'Guardar', saving: 'Guardando…', cancel: 'Cancelar', close: 'Cerrar', edit: 'Editar', add: 'Agregar', create: 'Crear', delete: 'Eliminar',
     clear: 'Borrar', prevMonth: 'Mes anterior', nextMonth: 'Mes siguiente', pickDate: 'Elige una fecha', page: 'Página {n} de {total}', showing: '{from}–{to} de {total}', prev: 'Anterior', next: 'Siguiente',
     suggested: 'Sugeridos', recent: 'Recientes', jumpTo: 'Ir a',
@@ -141,6 +142,15 @@ const es = {
     pdf: 'Ver PDF', pdfEs: 'PDF en español', pdfEn: 'PDF en inglés', next: 'Siguiente paso',
     toIssued: 'Marcar emitida', toFiled: 'Registrar radicado', toAccepted: 'Marcar aceptada', toObserved: 'Registrar observación', toCancel: 'Anular',
     refile: 'Radicar de nuevo', supportsDone: '{done} de {total} soportes', oneActive: 'Solo puede haber una cuenta de cobro vigente por cuota.',
+    kpiBilled: 'Facturado', kpiBilledNote: 'Cuentas emitidas, sin anuladas', kpiFiled: 'Radicadas', kpiObserved: 'Observadas', kpiIncomplete: 'Soportes incompletos', kpiIncompleteNote: 'Cuentas activas con menos de 4 soportes',
+    planned: 'Planificada', docType: 'Tipo de documento', taxBase: 'Base antes de IVA', vat: 'IVA', vatRate: 'Aplicar IVA 19 %', value: 'Valor', paid: 'Pagado', balance: 'Saldo', due: 'Vence', issue: 'Emisión',
+    notes: 'Notas', create: 'Crear cuenta de cobro', edit: 'Editar borrador', numberAuto: 'Vacío: se numera solo ({example})', valueHint: 'Valor = base + IVA. No puede superar la cuota.',
+    act: { issue: 'Emitir', file: 'Radicar', accept: 'Aceptar', observe: 'Registrar observación', correct: 'Subsanar y radicar', cancel: 'Anular' },
+    issueText: 'Se emite con fecha de hoy y vence a {days} días según el plazo de la empresa. Desde ahí el valor, las fechas y el número quedan bloqueados.',
+    issueBlocked: 'Antes de emitir, los entregables vinculados deben estar aceptados.', cancelText: 'La cuenta {n} queda anulada y su cuota vuelve a planificada. Escribe el motivo.', observeText: 'Escribe qué observó el cliente. Al subsanar se radica de nuevo.',
+    deliverables: 'Entregables vinculados', noDeliverables: 'Sin entregables vinculados a la cuota.', paymentsT: 'Pagos aplicados', commitments: 'Gestión de cobro', newCommitment: 'Registrar gestión de cobro',
+    print: 'Imprimir borrador', draftNote: 'Borrador impreso: no es una factura electrónica válida.', upload: 'Subir PDF', replace: 'Reemplazar', remove: 'Quitar', view: 'Ver', pdfHint: 'Solo PDF, hasta 15 MB. El archivo queda también en los documentos del proyecto.',
+    flowT: 'Flujo', locked: 'Bloqueada: emitida el {date}', cancelReason: 'Motivo de anulación', registerPayment: 'Registrar pago', noPayments: 'Sin pagos aplicados.', openBill: 'Abrir cuenta',
   },
   payments: {
     title: 'Pagos recibidos', subtitle: 'Cada pago con su retención, referencia y estado.', new: 'Registrar pago', direction: 'Tipo',
@@ -149,6 +159,10 @@ const es = {
     reverseTitle: 'Reversar pago', reverseText: 'El registro original se conserva. Escriba el motivo del reverso.', reason: 'Motivo',
     lockedNote: 'Un pago confirmado no se edita: se corrige con un reverso.', settlesTotal: 'Abona {amount} a la cuota',
     remaining: 'Saldo de la cuota: {amount}', inbound: 'Ingreso', outbound: 'Egreso', reversedBy: 'Reversado: {reason}',
+    kpiReceived: 'Recibido en banco', kpiWithholdings: 'Retenciones', kpiWithholdingsNote: 'No es caja', kpiApplied: 'Total aplicado', kpiAppliedNote: 'Banco + retenciones', kpiToReconcile: 'Por conciliar', kpiToReconcileNote: '{n} confirmados sin conciliar',
+    retefuente: 'Retefuente', reteica: 'ReteICA', reteiva: 'ReteIVA', gross: 'Total aplicado', bill: 'Cuenta de cobro emitida', order: 'Orden de ingreso vinculada', orderDirect: 'Pago directo (sin orden)', ordersLater: 'Las órdenes de ingreso llegan con el módulo de órdenes.',
+    recordAs: 'Estado al registrar', reversalDate: 'Fecha del reverso', reversalHint: 'Entre la fecha del pago y hoy. Hasta ese día el pago sigue contando en cortes anteriores.', billBalance: 'Saldo de la cuenta: {amount}', appliesNote: 'Aplica {amount} · quedan {rest}',
+    dateHint: 'Entre la emisión de la cuenta ({date}) y hoy.', projectBill: 'Proyecto y cuenta', cashZero: 'Puede ser 0 si solo hay retenciones.',
   },
   costs: {
     title: 'Costos y equipo', subtitle: 'Gastos por proyecto y pagos a cada persona del equipo.', expenses: 'Gastos', team: 'Equipo',
@@ -159,6 +173,9 @@ const es = {
   receivables: {
     title: 'Cartera', subtitle: 'Lo que le deben, por edad y por proyecto.', aging: 'Edades de cartera', daysLate: 'Días de atraso',
     toBillTitle: 'Pendiente de facturar', overdueOnly: 'Solo vencida', bill: 'Cuenta de cobro', noRows: 'No hay saldos por cobrar.',
+    kpiBroken: 'Compromisos incumplidos', commitments: 'Compromisos de pago', newCommitment: 'Nuevo compromiso', contactDate: 'Fecha de contacto', promisedDate: 'Fecha prometida', promisedAmount: 'Valor prometido',
+    owner: 'Responsable', createBill: 'Crear cuenta', draftExists: 'Borrador {n}', commitment: 'Compromiso', noCommitments: 'Sin compromisos registrados.', brokenNote: 'Un compromiso pendiente vencido aparece como incumplido.',
+    markKept: 'Cumplido', markBroken: 'Incumplido', markCancelled: 'Cancelar', amountHint: 'Hasta el saldo de la cuenta ({amount}).',
   },
   documents: {
     title: 'Documentos', new: 'Nuevo documento', upload: 'Subir archivo', uploadNew: 'Subir nueva versión', kind: 'Tipo',
@@ -168,8 +185,8 @@ const es = {
   },
   audit: { title: 'Auditoría', subtitle: 'Quién hizo qué y cuándo.', who: 'Usuario', what: 'Acción', when: 'Fecha y hora', entity: 'Registro', loadMore: 'Cargar más',
     company: 'Empresa', module: 'Módulo', detail: 'Detalle', all: 'Todo', group: 'Grupo', searchHint: 'Buscar por usuario, acción o detalle',
-    entities: { client: 'Clientes', contact: 'Contactos', contract: 'Contratos', project: 'Proyectos', instalment: 'Cuotas', bill: 'Cuentas de cobro', payment: 'Pagos', expense: 'Costos', teamMember: 'Equipo', document: 'Documentos', user: 'Usuarios', company: 'Empresas', opportunity: 'Oportunidades', quote: 'Cotizaciones', task: 'Actividades', hours: 'Horas', deliverable: 'Entregables', change: 'Cambios', risk: 'Riesgos', amendment: 'Otrosíes', settings: 'Configuración', system: 'Sistema' },
-    actions: { create: 'Creó', update: 'Editó', delete: 'Eliminó', invite: 'Invitó', resendInvite: 'Reenvió invitación', upload: 'Subió archivo', addMember: 'Agregó al equipo', removeMember: 'Quitó del equipo', teamPayment: 'Pagó honorarios', support: 'Soporte de cobro', seed: 'Cargó datos', status: 'Cambió estado a', stage: 'Movió a la etapa', newVersion: 'Nueva versión', toContract: 'Convirtió en contrato', portalPreview: 'Vio el portal', amendment: 'Registró otrosí', reopen: 'Reabrió' },
+    entities: { client: 'Clientes', contact: 'Contactos', contract: 'Contratos', project: 'Proyectos', instalment: 'Cuotas', bill: 'Cuentas de cobro', payment: 'Pagos', expense: 'Costos', teamMember: 'Equipo', document: 'Documentos', user: 'Usuarios', company: 'Empresas', opportunity: 'Oportunidades', quote: 'Cotizaciones', task: 'Actividades', hours: 'Horas', deliverable: 'Entregables', change: 'Cambios', risk: 'Riesgos', amendment: 'Otrosíes', settings: 'Configuración', system: 'Sistema', commitment: 'Compromisos de pago' },
+    actions: { create: 'Creó', update: 'Editó', delete: 'Eliminó', invite: 'Invitó', resendInvite: 'Reenvió invitación', upload: 'Subió archivo', addMember: 'Agregó al equipo', removeMember: 'Quitó del equipo', teamPayment: 'Pagó honorarios', support: 'Soporte de cobro', seed: 'Cargó datos', status: 'Cambió estado a', stage: 'Movió a la etapa', newVersion: 'Nueva versión', toContract: 'Convirtió en contrato', portalPreview: 'Vio el portal', amendment: 'Registró otrosí', reopen: 'Reabrió', removeSupport: 'Quitó un soporte' },
   },
   users: {
     title: 'Usuarios y roles', subtitle: 'Personas con acceso a Lupa, su rol y la empresa que pueden ver.', invite: 'Invitar usuario', role: 'Rol', inviteHint: 'Recibirá un enlace para crear su contraseña.',
@@ -219,6 +236,9 @@ const es = {
     riskStatus: { OPEN: 'Abierto', MITIGATING: 'En mitigación', CLOSED: 'Cerrado' },
     projectRole: { DIRECTOR: 'Director', MANAGER: 'Gerente', COORDINATOR: 'Gestor', TECH_LEAD: 'Líder técnico', ARCHITECT: 'Arquitecto', BACKEND: 'Backend', FRONTEND: 'Frontend', FULLSTACK: 'Full stack', UX_UI: 'UX/UI', DATA_ANALYST: 'Analista de datos', DATA_ENGINEER: 'Ingeniero de datos', QA: 'QA', DEVOPS: 'DevOps', FINANCE: 'Finanzas', OTHER: 'Otro' },
     instalmentState: { PLANNED: 'Planificada', ISSUED: 'Emitida', PARTIAL: 'Pago parcial', PAID: 'Pagada', OVERDUE: 'Vencida', CANCELLED: 'Anulada' },
+    billDocType: { BILL: 'Cuenta de cobro', EINVOICE: 'Factura electrónica (referencia externa)' },
+    billCollection: { PAID: 'Pagada', OVERDUE: 'Vencida', CURRENT: 'Al día' },
+    commitmentStatus: { PENDING: 'Pendiente', KEPT: 'Cumplido', BROKEN: 'Incumplido', CANCELLED: 'Cancelado' },
     billStatus: { DRAFT: 'Borrador', ISSUED: 'Emitida', FILED: 'Radicada', OBSERVED: 'Observada', ACCEPTED: 'Aceptada', CANCELLED: 'Anulada' },
     support: { REPORT: 'Informe de actividades', SUPERVISOR_CERT: 'Certificado del supervisor', PILA: 'Planilla PILA', RUT: 'RUT', OTHER: 'Otro' },
     paymentStatus: { RECORDED: 'Registrado', CONFIRMED: 'Confirmado', RECONCILED: 'Conciliado', REVERSED: 'Reversado' },
@@ -228,13 +248,18 @@ const es = {
     documentKind: { CONTRACT: 'Contrato', BILL_SUPPORT: 'Soporte de cobro', MINUTES: 'Acta', BILL: 'Cuenta de cobro', RECEIPT: 'Comprobante', REPORT: 'Informe', OTHER: 'Otro' },
     userStatus: { INVITED: 'Invitado', ACTIVE: 'Activo', SUSPENDED: 'Suspendido' },
     aging: { CURRENT: 'Al día', D1_30: '1–30 días', D31_60: '31–60 días', D61_90: '61–90 días', D90_PLUS: 'Más de 90 días' },
-    method: { Transferencia: 'Transferencia', Cheque: 'Cheque', Consignación: 'Consignación', Efectivo: 'Efectivo' },
+    method: { Transferencia: 'Transferencia', Cheque: 'Cheque', Consignación: 'Consignación', Efectivo: 'Efectivo', Otro: 'Otro' },
     searchType: { project: 'Proyecto', client: 'Cliente', contract: 'Contrato', bill: 'Cuenta de cobro', payment: 'Pago' },
   },
   alerts: {
     overdue: 'Cobro vencido hace {days}', dueSoon: 'Vence en {days}', toBill: 'Cuota por cobrar', missingDoc: 'Documento faltante', billObserved: 'Cuenta de cobro observada',
   },
   errors: {
+    billTaxMismatch: 'El valor debe ser la base más el IVA.', billLocked: 'La cuenta ya fue emitida: valor, fechas y número están bloqueados.', deliverableNotAccepted: 'Los entregables vinculados a la cuota deben estar aceptados antes de emitir.',
+    cancelWithReservations: 'Hay órdenes que reservan saldo de esta cuenta.', duplicateBillNumber: 'Ese número ya existe en la empresa.', paymentBeforeIssue: 'El pago no puede ser anterior a la emisión de la cuenta.',
+    paymentAfterCutoff: 'El pago no puede tener fecha futura.', reversalBeforePayment: 'El reverso no puede ser anterior al pago.', reversalAfterToday: 'El reverso no puede tener fecha futura.',
+    commitmentExceedsBalance: 'El compromiso supera el saldo de la cuenta.', promiseBeforeContact: 'La fecha prometida no puede ser anterior al contacto.', commitmentClosed: 'El compromiso ya está cerrado.',
+    pdfOnly: 'Solo se aceptan archivos PDF.', fileTooLarge: 'El archivo supera 15 MB.',
     generic: 'Algo salió mal. Intente de nuevo.', network: 'No hay conexión con el servidor.', forbidden: 'Su perfil no tiene acceso a esta acción.', notFound: 'No encontramos este registro.',
     validation: 'Revise los campos marcados.', badCredentials: 'Correo o contraseña incorrectos.', suspended: 'Su usuario está suspendido.', badCode: 'El código no es válido.',
     badToken: 'El enlace venció o ya fue usado.', amountPositive: 'El valor debe ser mayor que cero.', withholdingNegative: 'La retención no puede ser negativa.',

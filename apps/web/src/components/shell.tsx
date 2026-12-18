@@ -111,7 +111,7 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?(): void }) {
 /* ───────── Command palette: global search ───────── */
 
 interface Hit { type: 'project' | 'client' | 'contract' | 'bill' | 'payment'; id: string; title: string; sub: string | null; projectId?: string }
-const hrefOf = (h: Hit) => h.type === 'project' ? `/projects/${h.id}` : h.type === 'client' ? `/clients/${h.id}` : h.type === 'contract' ? `/contracts?open=${h.id}` : h.type === 'bill' ? `/projects/${h.projectId}?tab=billing` : `/projects/${h.projectId}?tab=costs`;
+const hrefOf = (h: Hit) => h.type === 'project' ? `/projects/${h.id}` : h.type === 'client' ? `/clients/${h.id}` : h.type === 'contract' ? `/contracts?open=${h.id}` : h.type === 'bill' ? `/billing?open=${h.id}` : `/projects/${h.projectId}?tab=finance`;
 
 type Pick = { key: string; title: string; sub: string | null; badge: string; href: string; hit?: Hit; icon?: typeof LayoutDashboard };
 const RECENT = 'lupa-recent-search';

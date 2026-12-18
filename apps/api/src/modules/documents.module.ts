@@ -32,7 +32,33 @@ const DocIn = z.object({
   dueDate: DayStr.nullish(),
 });
 
-interface UploadedFileLike { originalname: string; mimetype: string; size: number; buffer: Buffer }
+export interface UploadedFileLike { originalname: string; mimetype: string; size: number; buffer: Buffer }
+
+export const uploadDir = (config: ConfigService) => path.resolve(process.cwd(), config.get<string>('UPLOAD_DIR') ?? '../../.data/uploads');
+
+/** Bill supports: PDF only, up to 15 MB, and the file must really start as a PDF. */
+export const PDF_MAX = 15 * 1024 * 1024;
+export function checkPdf(file?: UploadedFileLike) {
+  if (!file) fail('fileRequired');
+  if (file!.mimetype !== 'application/pdf' || file!.buffer.subarray(0, 5).toString('latin1') !== '%PDF-') fail('pdfOnly');
+  if (file!.size > PDF_MAX) fail('fileTooLarge');
+}
+
+/** Writes the file and adds it as the document's next version; earlier versions stay. */
+export async function storeVersion(db: Db, dir: string, d: typeof documents.$inferSelect, file: UploadedFileLike, userId: string) {
+  const key = `${d.projectId}/${randomUUID()}`;
+  const full = path.join(dir, key);
+  await mkdir(path.dirname(full), { recursive: true });
+  await writeFile(full, file.buffer);
+  const version = d.currentVersion + 1;
+  return db.transaction(async (tx) => {
+    const [v] = await tx.insert(documentVersions).values({
+      documentId: d.id, version, fileName: file.originalname.slice(0, 200), mime: file.mimetype, size: file.size, storageKey: key, uploadedBy: userId,
+    }).returning();
+    await tx.update(documents).set({ currentVersion: version }).where(eq(documents.id, d.id));
+    return v;
+  });
+}
 
 @Area('documents')
 @Controller('documents')
@@ -44,7 +70,7 @@ export class DocumentsController {
     private readonly audit: AuditService,
     config: ConfigService,
   ) {
-    this.dir = path.resolve(process.cwd(), config.get<string>('UPLOAD_DIR') ?? '../../.data/uploads');
+    this.dir = uploadDir(config);
   }
 
   /** The project must be reachable for this user in this company scope; returns its company for the audit. */
@@ -91,19 +117,9 @@ export class DocumentsController {
     const [d] = await this.db.select().from(documents).where(eq(documents.id, id));
     if (!d) throw notFound();
     const companyId = await this.assertProject(u, scope, d.projectId);
-    const key = `${d.projectId}/${randomUUID()}`;
-    const full = path.join(this.dir, key);
-    await mkdir(path.dirname(full), { recursive: true });
-    await writeFile(full, file!.buffer);
-    const version = d.currentVersion + 1;
-    const out = await this.db.transaction(async (tx) => {
-      const [v] = await tx.insert(documentVersions).values({
-        documentId: id, version, fileName: file!.originalname.slice(0, 200), mime: file!.mimetype, size: file!.size, storageKey: key, uploadedBy: u.id,
-      }).returning();
-      await tx.update(documents).set({ currentVersion: version }).where(eq(documents.id, id));
-      return v;
-    });
-    await this.audit.log(u, 'upload', 'document', id, `${d.name} v${version}`, undefined, { companyId });
+    if (d.kind === 'BILL_SUPPORT') checkPdf(file);
+    const out = await storeVersion(this.db, this.dir, d, file!, u.id);
+    await this.audit.log(u, 'upload', 'document', id, `${d.name} v${out.version}`, undefined, { companyId });
     return out;
   }
 

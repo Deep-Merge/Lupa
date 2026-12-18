@@ -11,15 +11,15 @@ import { canWrite, seesMoney, type Currency } from '@lupa/core';
 import { api, withCompany } from '@/lib/api';
 import { useForm } from '@/lib/form';
 import { todayBogota, useErrorText, useFmt, useToast } from '@/lib/providers';
-import type { BillRow, DocumentKind, DocumentRow, IndicatorKey, InstalmentRow, PaymentRow, ProjectDetail } from '@/lib/types';
+import type { DocumentKind, DocumentRow, IndicatorKey, InstalmentRow, PaymentRow, ProjectDetail } from '@/lib/types';
 import { useMe } from '@/components/shell';
-import { BillPanel } from '@/components/bill-panel';
+import { BillDialog, BillForm, type BillFormValue } from '@/components/bill-detail';
 import { ExpenseDrawer, InstalmentDrawer, PaymentDrawer, TeamPaymentDrawer, UploadDrawer } from '@/components/forms';
 import { PaymentActions } from '@/components/payment-actions';
 import { ProjectDrawer } from '@/components/project-form';
 import { IndicatorCards, IndicatorDialog } from '@/components/indicators';
 import { ActivitiesTab, ChangesTab, DeliverablesTab, HistoryTab, OrdersSoon, ProfitabilityTab, ResourcesTab, RisksTab } from '@/components/project-tabs';
-import { Badge, DataTable, Dialog, Drawer, Empty, ErrorState, Fade, Field, FormError, Grid, Item, KpiCard, Kv, LoadingCards, PaymentBadge, Progress, RiskBadge, Segmented, Stagger, StateBadge, Tabs } from '@/components/ui';
+import { Badge, BillBadge, DataTable, Dialog, Empty, ErrorState, Fade, Field, FormError, Grid, Item, KpiCard, Kv, LoadingCards, PaymentBadge, Progress, RiskBadge, Segmented, Stagger, StateBadge, Tabs } from '@/components/ui';
 import { Select } from '@/components/select';
 import { DateInput } from '@/components/date-input';
 import { CompanyTag } from '@/components/company';
@@ -101,7 +101,7 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
           <div style={{ display: 'grid', gap: 18 }}>
             <Segmented<FinTab> size="sm" value={fin} onChange={(f) => go('finance', f)}
               options={(['collections', 'orders', 'movements', 'profitability'] as const).map((f) => ({ value: f, label: t(`finance.${f}`) }))} />
-            {fin === 'collections' && <Billing p={p} onChange={() => mutate()} canBill={can('billing')} canPay={can('payments')} />}
+            {fin === 'collections' && <Billing p={p} onChange={() => mutate()} canBill={can('billing')} canPay={can('payments')} canCollect={can('receivables')} />}
             {fin === 'orders' && <OrdersSoon />}
             {fin === 'movements' && <Costs p={p} onChange={() => mutate()} canEdit={can('costs')} />}
             {fin === 'profitability' && <ProfitabilityTab p={p} />}
@@ -194,7 +194,7 @@ function Summary({ p, money, onOpen }: { p: ProjectDetail; money: boolean; onOpe
 
 /* ───────── Collections: plan, bills, payments ───────── */
 
-function Billing({ p, canBill, canPay, onChange }: { p: ProjectDetail; canBill: boolean; canPay: boolean; onChange(): void }) {
+function Billing({ p, canBill, canPay, canCollect, onChange }: { p: ProjectDetail; canBill: boolean; canPay: boolean; canCollect: boolean; onChange(): void }) {
   const t = useTranslations('projects');
   const td = useTranslations('dashboard');
   const tb = useTranslations('billing');
@@ -205,8 +205,9 @@ function Billing({ p, canBill, canPay, onChange }: { p: ProjectDetail; canBill: 
   const errText = useErrorText();
   const c: Currency = p.currency;
   const [addInst, setAddInst] = useState(false);
-  const [pay, setPay] = useState<{ instalmentId?: string } | null>(null);
-  const [openBill, setOpenBill] = useState<BillRow | null>(null);
+  const [pay, setPay] = useState<{ billId?: string } | null>(null);
+  const [openBill, setOpenBill] = useState<string | null>(null);
+  const [newBill, setNewBill] = useState<BillFormValue | null>(null);
   const instalments = p.instalments ?? [];
   const bills = (p.bills ?? []).map((b) => ({ ...b, instalmentName: instalments.find((i) => i.id === b.instalmentId)?.name }));
   const activeBill = (i: InstalmentRow) => bills.find((b) => b.instalmentId === i.id && b.status !== 'CANCELLED');
@@ -214,7 +215,6 @@ function Billing({ p, canBill, canPay, onChange }: { p: ProjectDetail; canBill: 
   const planned = Number(p.amount ?? 0);
 
   const run = async (fn: () => Promise<unknown>) => { try { await fn(); toast(tc('saved')); onChange(); } catch (e) { toast(errText(e), 'error'); } };
-  const shownBill = openBill ? bills.find((b) => b.id === openBill.id) ?? null : null;
 
   return (
     <div style={{ display: 'grid', gap: 20 }}>
@@ -239,7 +239,7 @@ function Billing({ p, canBill, canPay, onChange }: { p: ProjectDetail; canBill: 
                   const bill = activeBill(i);
                   return (
                     <tr key={i.id} style={{ opacity: i.status === 'CANCELLED' ? 0.5 : 1 }}>
-                      <td data-l=""><b>{i.name}</b><div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{bill ? <button className="link-teal plain-btn" onClick={() => setOpenBill(bill)}>{bill.number}</button> : `${t('issueDate')} ${fmt.date(i.issueDate)}`}</div></td>
+                      <td data-l=""><b>{i.name}</b><div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{bill ? <button className="link-teal plain-btn" onClick={() => setOpenBill(bill.id)}>{bill.number}</button> : `${t('issueDate')} ${fmt.date(i.issueDate)}`}</div></td>
                       <td data-l={t('dueDate')} className="num">{fmt.date(i.dueDate)}</td>
                       <td data-l={tc('amount')} className="r num">{fmt.money(i.amount, c)}</td>
                       <td data-l={t('settled')} className="r num" style={{ color: 'var(--muted)' }}>{fmt.money(i.settled, c)}</td>
@@ -247,8 +247,8 @@ function Billing({ p, canBill, canPay, onChange }: { p: ProjectDetail; canBill: 
                       <td data-l={tc('status')}><StateBadge state={i.state} /></td>
                       <td data-l="" className="r">
                         <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}>
-                          {canBill && i.status !== 'CANCELLED' && !bill && i.state !== 'PAID' && <button className="btn btn-ghost btn-sm" onClick={() => run(() => api('/bills', { body: { instalmentId: i.id, issueDate: todayBogota() } }))}><FilePlus2 size={14} />{t('makeBill')}</button>}
-                          {canPay && ['ISSUED', 'PARTIAL', 'OVERDUE'].includes(i.state) && <button className="btn btn-ghost btn-sm" onClick={() => setPay({ instalmentId: i.id })}><Banknote size={14} />{tp('new')}</button>}
+                          {canBill && i.status !== 'CANCELLED' && !bill && i.state !== 'PAID' && <button className="btn btn-ghost btn-sm" onClick={() => setNewBill({ mode: 'new', instalment: i, project: { code: p.code, companyId: p.companyId }, currency: c })}><FilePlus2 size={14} />{t('makeBill')}</button>}
+                          {canPay && bill && ['ISSUED', 'PARTIAL', 'OVERDUE'].includes(i.state) && <button className="btn btn-ghost btn-sm" onClick={() => setPay({ billId: bill.id })}><Banknote size={14} />{tp('new')}</button>}
                           {canBill && i.status === 'PLANNED' && <button className="btn btn-quiet btn-sm" onClick={() => run(() => api(`/instalments/${i.id}`, { method: 'PATCH', body: { status: 'CANCELLED' } }))}>{t('cancelInstalment')}</button>}
                         </span>
                       </td>
@@ -264,15 +264,15 @@ function Billing({ p, canBill, canPay, onChange }: { p: ProjectDetail; canBill: 
       {bills.length > 0 && (
         <section>
           <h2 className="section-t">{tb('title')}</h2>
-          <Stagger style={{ display: 'grid', gap: 14, gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 360px), 1fr))' }}>
-            {bills.map((b) => (
-              <Item key={b.id}>
-                <div className="card card-pad" style={{ height: '100%', opacity: b.status === 'CANCELLED' ? 0.6 : 1 }}>
-                  <BillPanel bill={b} currency={c} canEdit={canBill} onDone={onChange} />
-                </div>
-              </Item>
-            ))}
-          </Stagger>
+          <DataTable rows={bills} onRow={(b) => setOpenBill(b.id)} initialSort={{ key: 'date', dir: -1 }} cols={[
+            { key: 'num', label: tb('number'), sort: (b) => b.number, render: (b) => <div><span className="num" style={{ fontWeight: 600 }}>{b.number}</span><div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{b.instalmentName}</div></div> },
+            { key: 'date', label: tb('issue'), sort: (b) => b.issueDate, render: (b) => <span className="num">{fmt.date(b.issueDate)}</span> },
+            { key: 'due', label: tb('due'), hideSm: true, render: (b) => <span className="num">{fmt.date(b.dueDate)}</span> },
+            { key: 'amt', label: tb('value'), align: 'r', sort: (b) => Number(b.amount), render: (b) => <span className="num" style={{ fontWeight: 600 }}>{fmt.money(b.amount, c)}</span> },
+            { key: 'sup', label: tb('supports'), hideSm: true, render: (b) => <span className="num" style={{ color: 'var(--muted)' }}>{(b.supports ?? []).filter((x) => x.done).length}/{(b.supports ?? []).length}</span> },
+            { key: 'filing', label: tb('filingNumber'), hideSm: true, render: (b) => <span className="num">{b.filingNumber ?? '—'}</span> },
+            { key: 'st', label: tc('status'), render: (b) => <BillBadge status={b.status} /> },
+          ]} />
         </section>
       )}
 
@@ -290,10 +290,9 @@ function Billing({ p, canBill, canPay, onChange }: { p: ProjectDetail; canBill: 
       </section>
 
       <InstalmentDrawer open={addInst} onClose={() => setAddInst(false)} projectId={p.id} currency={c} onDone={onChange} />
-      <PaymentDrawer open={!!pay} onClose={() => setPay(null)} projectId={p.id} instalmentId={pay?.instalmentId} onDone={onChange} />
-      <Drawer open={!!shownBill} onClose={() => setOpenBill(null)} title={shownBill?.number ?? ''} sub={p.name}>
-        {shownBill && <BillPanel bill={shownBill} currency={c} canEdit={canBill} onDone={onChange} />}
-      </Drawer>
+      <PaymentDrawer open={!!pay} onClose={() => setPay(null)} projectId={p.id} billId={pay?.billId} onDone={onChange} />
+      <BillForm value={newBill} onClose={() => setNewBill(null)} onDone={(b) => { onChange(); setOpenBill(b.id); }} />
+      <BillDialog id={openBill} onClose={() => setOpenBill(null)} onChanged={onChange} canBill={canBill} canPay={canPay} canCollect={canCollect} />
     </div>
   );
 }

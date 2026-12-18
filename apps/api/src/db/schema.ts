@@ -23,6 +23,8 @@ export const projectStatus = pgEnum('project_status', ['PLANNING', 'ACTIVE', 'PA
 export const risk = pgEnum('risk', ['LOW', 'MEDIUM', 'HIGH']);
 export const instalmentStatus = pgEnum('instalment_status', ['PLANNED', 'ISSUED', 'CANCELLED']);
 export const billStatus = pgEnum('bill_status', ['DRAFT', 'ISSUED', 'FILED', 'OBSERVED', 'ACCEPTED', 'CANCELLED']);
+export const billDocType = pgEnum('bill_doc_type', ['BILL', 'EINVOICE']);
+export const commitmentStatus = pgEnum('commitment_status', ['PENDING', 'KEPT', 'BROKEN', 'CANCELLED']);
 export const supportKind = pgEnum('support_kind', ['REPORT', 'SUPERVISOR_CERT', 'PILA', 'RUT', 'OTHER']);
 export const paymentStatus = pgEnum('payment_status', ['RECORDED', 'CONFIRMED', 'RECONCILED', 'REVERSED']);
 export const direction = pgEnum('direction', ['IN', 'OUT']);
@@ -413,10 +415,18 @@ export const bills = pgTable('bills', {
   amount: money('amount'),
   issueDate: day('issue_date').notNull(),
   concept: text('concept'),
+  docType: billDocType('doc_type').notNull().default('BILL'),
+  /** Pre-VAT base and VAT: amount = taxBase + vat. */
+  taxBase: money('tax_base'),
+  vat: money('vat'),
+  dueDate: day('due_date'),
   status: billStatus('status').notNull().default('DRAFT'),
+  issuedAt: timestamp('issued_at', { withTimezone: true }),
   filingNumber: text('filing_number'),
   filedAt: day('filed_at'),
   observation: text('observation'),
+  cancelReason: text('cancel_reason'),
+  notes: text('notes'),
   createdAt: created(),
 }, (t) => [uniqueIndex('bills_number_uq').on(t.number), index('bills_instalment_idx').on(t.instalmentId)]);
 
@@ -451,7 +461,11 @@ export const payments = pgTable('payments', {
   expenseId: uuid('expense_id').references(() => expenses.id),
   teamMemberId: uuid('team_member_id').references(() => teamMembers.id),
   amount: money('amount'),
+  /** Total of the three withholdings below, kept for the ledger. */
   withholding: money('withholding'),
+  retefuente: money('retefuente'),
+  reteica: money('reteica'),
+  reteiva: money('reteiva'),
   date: day('date').notNull(),
   reference: text('reference').notNull(),
   method: text('method'),
@@ -459,9 +473,26 @@ export const payments = pgTable('payments', {
   status: paymentStatus('status').notNull().default('RECORDED'),
   reversalReason: text('reversal_reason'),
   reversedAt: timestamp('reversed_at', { withTimezone: true }),
+  reversalDate: day('reversal_date'),
+  originalStatus: paymentStatus('original_status'),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: created(),
 }, (t) => [index('payments_project_idx').on(t.projectId), index('payments_instalment_idx').on(t.instalmentId)]);
+
+/** Payment promises made by the client on a bill. */
+export const commitments = pgTable('collection_commitments', {
+  id: id(),
+  billId: uuid('bill_id').notNull().references(() => bills.id, { onDelete: 'cascade' }),
+  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  contactDate: day('contact_date').notNull(),
+  promisedDate: day('promised_date').notNull(),
+  amount: money('amount'),
+  ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'set null' }),
+  status: commitmentStatus('status').notNull().default('PENDING'),
+  notes: text('notes'),
+  createdBy: uuid('created_by').references(() => users.id),
+  createdAt: created(),
+}, (t) => [index('commitments_bill_idx').on(t.billId)]);
 
 /* ---------- Documents ---------- */
 

@@ -5,16 +5,16 @@ import useSWR from 'swr';
 import { AnimatePresence, motion } from 'motion/react';
 import { useTranslations } from 'next-intl';
 import { FileUp, UploadCloud } from 'lucide-react';
-import type { Currency } from '@lupa/core';
+import { checkReceipt, grossApplied, type Currency } from '@lupa/core';
 import { api } from '@/lib/api';
 import { cleanMoney, useForm } from '@/lib/form';
 import { todayBogota, useFmt } from '@/lib/providers';
-import type { DocumentRow, ProjectDetail, ProjectRow, TeamMember } from '@/lib/types';
-import { Drawer, Field, FormError, Grid, ease } from './ui';
+import type { BillRow, DocumentRow, ProjectRow, TeamMember } from '@/lib/types';
+import { Drawer, Field, FormError, Grid, Segmented, ease } from './ui';
 import { Select } from './select';
 import { DateInput } from './date-input';
 
-export const METHODS = ['Transferencia', 'Consignación', 'Cheque', 'Efectivo'] as const;
+export const METHODS = ['Transferencia', 'Consignación', 'Efectivo', 'Otro'] as const;
 
 /** A money input that keeps what the person types and sends a clean decimal. */
 export function MoneyInput({ value, onChange, currency, autoFocus }: { value: string; onChange(v: string): void; currency: Currency; autoFocus?: boolean }) {
@@ -77,60 +77,83 @@ export function InstalmentDrawer({ open, onClose, projectId, currency, onDone }:
 
 /* ───────── Payment received ───────── */
 
-export function PaymentDrawer({ open, onClose, projectId: fixed, instalmentId: preset, onDone }: { open: boolean; onClose(): void; projectId?: string; instalmentId?: string; onDone(): void }) {
+export function PaymentDrawer({ open, onClose, projectId: fixed, billId: preset, onDone }: { open: boolean; onClose(): void; projectId?: string; billId?: string; onDone(): void }) {
   const t = useTranslations('payments');
   const tc = useTranslations('common');
   const tm = useTranslations('enums.method');
-  const tpj = useTranslations('projects');
+  const ts = useTranslations('enums.paymentStatus');
+  const te = useTranslations('errors');
   const fmt = useFmt();
-  const blank = () => ({ projectId: fixed ?? '', instalmentId: preset ?? '', amount: '', withholding: '', date: todayBogota(), reference: '', method: 'Transferencia', notes: '' });
+  const blank = () => ({ projectId: fixed ?? '', billId: preset ?? '', amount: '', retefuente: '', reteica: '', reteiva: '', date: todayBogota(), reference: '', method: 'Transferencia', notes: '', status: 'RECORDED' as 'RECORDED' | 'CONFIRMED' });
   const f = useForm(blank());
   useEffect(() => { if (open) f.setValues(blank()); }, [open, fixed, preset]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { data: project } = useSWR<ProjectDetail>(open && f.values.projectId ? `/projects/${f.values.projectId}` : null);
-  const currency: Currency = project?.currency ?? 'COP';
-  const open_ = project?.instalments?.filter((i) => ['ISSUED', 'PARTIAL', 'OVERDUE'].includes(i.state)) ?? [];
-  const inst = open_.find((i) => i.id === f.values.instalmentId);
-  const settles = Number(cleanMoney(f.values.amount || '0', currency)) + Number(cleanMoney(f.values.withholding || '0', currency));
-
+  const v = f.values;
+  // Project first, then its issued bills that still owe something; each list narrows the next.
+  const { data: bills } = useSWR<BillRow[]>(open && v.projectId ? `/bills?projectId=${v.projectId}` : null);
+  const { data: fromBill } = useSWR<BillRow>(open && !v.projectId && preset ? `/bills/${preset}` : null);
+  useEffect(() => { if (fromBill && !v.projectId) f.set('projectId', fromBill.projectId); }, [fromBill]); // eslint-disable-line react-hooks/exhaustive-deps
+  const open_ = (bills ?? []).filter((b) => b.status !== 'DRAFT' && b.status !== 'CANCELLED' && (Number(b.balance) > 0 || b.id === v.billId));
+  const bill = open_.find((b) => b.id === v.billId);
+  const currency: Currency = bill?.currency ?? bills?.[0]?.currency ?? 'COP';
+  const money = (x: string) => (x ? cleanMoney(x, currency) : '0');
+  const w = { retefuente: money(v.retefuente), reteica: money(v.reteica), reteiva: money(v.reteiva) };
+  const gross = Number(grossApplied(money(v.amount), w));
+  const rule = bill ? checkReceipt({ amount: money(v.amount), date: v.date, ...w }, { issueDate: bill.issueDate, balance: bill.balance ?? bill.amount }, todayBogota()) : null;
+  const left = bill ? Math.max(0, Number(bill.balance) - gross) : 0;
+  const tone = rule && gross > 0 ? 'berry' : 'teal';
   return (
-    <Drawer open={open} onClose={onClose} title={t('new')} sub={t('lockedNote')} footer={<Footer busy={f.busy} onCancel={onClose} form="pay" />}>
+    <Drawer open={open} onClose={onClose} title={t('new')} sub={t('lockedNote')} width={640} footer={<Footer busy={f.busy} onCancel={onClose} form="pay" />}>
       <form id="pay" style={{ display: 'grid', gap: 18 }} onSubmit={async (e) => {
         e.preventDefault();
-        const v = f.values;
         const ok = await f.submit(() => api('/payments', { body: {
-          projectId: v.projectId, direction: 'IN', instalmentId: v.instalmentId || null,
-          amount: cleanMoney(v.amount, currency), withholding: v.withholding ? cleanMoney(v.withholding, currency) : '0',
-          date: v.date, reference: v.reference, method: v.method || null, notes: v.notes || null,
+          projectId: v.projectId, direction: 'IN', instalmentId: bill?.instalmentId ?? null, amount: money(v.amount), ...w,
+          date: v.date, reference: v.reference, method: v.method || null, notes: v.notes || null, confirmed: v.status === 'CONFIRMED',
         } }), tc('created'));
         if (ok) { onDone(); onClose(); }
       }}>
-        {!fixed && <ProjectPicker value={f.values.projectId} onChange={(id) => { f.set('projectId', id); f.set('instalmentId', ''); }} error={f.errors.projectId} />}
-        <Field label={tpj('instalment')} error={f.errors.instalmentId}>
-          <Select required value={f.values.instalmentId} onChange={(e) => f.set('instalmentId', e.target.value)} disabled={!project}>
-            <option value="" disabled>—</option>
-            {open_.map((i) => <option key={i.id} value={i.id}>{i.name} · {fmt.money(i.balance, currency)}</option>)}
-          </Select>
-        </Field>
-        <Field label={t('amountReceived')} error={f.errors.amount}><MoneyInput currency={currency} value={f.values.amount} onChange={(v) => f.set('amount', v)} /></Field>
-        <Field label={t('withholding')} hint={t('withholdingHint')} error={f.errors.withholding} optional><MoneyInput currency={currency} value={f.values.withholding} onChange={(v) => f.set('withholding', v)} /></Field>
+        {!fixed && <ProjectPicker value={v.projectId} onChange={(id) => { f.set('projectId', id); f.set('billId', ''); }} error={f.errors.projectId} />}
+        <Grid>
+          <Field label={t('bill')} error={f.errors.instalmentId}>
+            <Select required value={v.billId} onChange={(e) => f.set('billId', e.target.value)} disabled={!bills}>
+              <option value="" disabled>—</option>
+              {open_.map((b) => <option key={b.id} value={b.id}>{b.number} · {fmt.money(b.balance ?? b.amount, b.currency ?? currency)}</option>)}
+            </Select>
+          </Field>
+          <Field label={t('order')} hint={t('ordersLater')}>
+            <Select value="" disabled onChange={() => undefined}><option value="">{t('orderDirect')}</option></Select>
+          </Field>
+        </Grid>
+        <Grid>
+          <Field label={tc('date')} hint={bill ? t('dateHint', { date: fmt.date(bill.issueDate) }) : undefined} error={f.errors.date}>
+            <DateInput required min={bill?.issueDate} max={todayBogota()} value={v.date} onChange={(e) => f.set('date', e.target.value)} />
+          </Field>
+          <Field label={t('reference')} error={f.errors.reference}><input className="input" required minLength={2} value={v.reference} onChange={(e) => f.set('reference', e.target.value)} /></Field>
+        </Grid>
+        <Field label={t('amountReceived')} hint={t('cashZero')} error={f.errors.amount}><MoneyInput currency={currency} value={v.amount} onChange={(x) => f.set('amount', x)} /></Field>
+        <div className="grid-3">
+          <Field label={t('retefuente')} optional error={f.errors.retefuente}><MoneyInput currency={currency} value={v.retefuente} onChange={(x) => f.set('retefuente', x)} /></Field>
+          <Field label={t('reteica')} optional error={f.errors.reteica}><MoneyInput currency={currency} value={v.reteica} onChange={(x) => f.set('reteica', x)} /></Field>
+          <Field label={t('reteiva')} optional error={f.errors.reteiva}><MoneyInput currency={currency} value={v.reteiva} onChange={(x) => f.set('reteiva', x)} /></Field>
+        </div>
         <AnimatePresence initial={false}>
-          {inst && settles > 0 && (
-            <motion.div initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }} transition={{ duration: 0.3, ease }}>
-              <div style={{ padding: '12px 14px', borderRadius: 12, background: settles > Number(inst.balance) ? 'var(--berry-soft)' : 'var(--teal-soft)', color: settles > Number(inst.balance) ? 'var(--berry)' : 'var(--teal)', fontSize: 13.5, display: 'grid', gap: 2 }}>
-                <strong>{t('settlesTotal', { amount: fmt.money(settles, currency) })}</strong>
-                <span>{t('remaining', { amount: fmt.money(Math.max(0, Number(inst.balance) - settles), currency) })}</span>
+          {bill && gross > 0 && (
+            <motion.div initial={{ opacity: 0, y: -4 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.25, ease }}>
+              <div style={{ padding: '12px 14px', borderRadius: 12, background: `var(--${tone}-soft)`, color: `var(--${tone})`, fontSize: 13.5, display: 'grid', gap: 2 }}>
+                <strong className="num">{t('appliesNote', { amount: fmt.money(gross, currency), rest: fmt.money(left, currency) })}</strong>
+                <span>{rule ? te(rule as never) : t('billBalance', { amount: fmt.money(bill.balance ?? bill.amount, currency) })}</span>
               </div>
             </motion.div>
           )}
         </AnimatePresence>
         <Grid>
-          <Field label={tc('date')} error={f.errors.date}><DateInput required value={f.values.date} onChange={(e) => f.set('date', e.target.value)} /></Field>
           <Field label={t('method')}>
-            <Select value={f.values.method} onChange={(e) => f.set('method', e.target.value)}>{METHODS.map((m) => <option key={m} value={m}>{tm(m)}</option>)}</Select>
+            <Select value={v.method} onChange={(e) => f.set('method', e.target.value)}>{METHODS.map((m) => <option key={m} value={m}>{tm(m)}</option>)}</Select>
+          </Field>
+          <Field label={t('recordAs')}>
+            <Segmented<'RECORDED' | 'CONFIRMED'> size="sm" slide={false} value={v.status} onChange={(x) => f.set('status', x)} options={(['RECORDED', 'CONFIRMED'] as const).map((x) => ({ value: x, label: ts(x) }))} />
           </Field>
         </Grid>
-        <Field label={t('reference')} error={f.errors.reference}><input className="input" required minLength={2} value={f.values.reference} onChange={(e) => f.set('reference', e.target.value)} /></Field>
-        <Field label={tc('notes')} optional><textarea className="textarea" rows={2} value={f.values.notes} onChange={(e) => f.set('notes', e.target.value)} /></Field>
+        <Field label={tc('notes')} optional><textarea className="textarea" rows={2} value={v.notes} onChange={(e) => f.set('notes', e.target.value)} /></Field>
         <FormError text={f.formError} />
       </form>
     </Drawer>

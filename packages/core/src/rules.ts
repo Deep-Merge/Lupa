@@ -94,7 +94,8 @@ export function checkPayment(
   instalment: Instalment | null,
   all: readonly Payment[],
 ): RuleError | null {
-  if (D(x.amount).lte(0)) return 'amountPositive';
+  // Cash may be 0 when withholdings alone settle the debt; together they must be positive.
+  if (D(x.amount).lt(0) || D(x.amount).plus(D(x.withholding)).lte(0)) return 'amountPositive';
   if (D(x.withholding).lt(0)) return 'withholdingNegative';
   if (x.direction === 'OUT' && (D(x.withholding).gt(0) || x.instalmentId)) return 'outflowWithholding';
   const ref = x.reference.trim().toLowerCase();

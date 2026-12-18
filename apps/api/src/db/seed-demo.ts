@@ -189,8 +189,10 @@ async function main() {
           const payOn = (frac: number, d: string, st: (typeof s.paymentStatus.enumValues)[number]) => {
             const gross = c.usd ? round(amt * frac, 50) : round(amt * frac, 10_000);
             const w = Math.round(gross * wh);
+            // Retefuente 2.5 %, ReteICA 0.966 %, ReteIVA the rest of the 4 % withheld.
+            const rf = Math.round(gross * 0.025), ri = Math.round(gross * 0.00966);
             nPay++;
-            return { projectId: project.id, direction: 'IN' as const, instalmentId: ins.id, amount: String(gross - w), withholding: String(w), date: d, reference: `${c.usd ? 'WIRE' : 'TRX'}-${pCode}-${d.replace(/-/g, '').slice(2)}-${int(10, 99)}`, status: st, method: c.usd ? 'Transferencia internacional' : pick(['Transferencia', 'Transferencia', 'PSE', 'Consignación']), createdBy: fin.id };
+            return { projectId: project.id, direction: 'IN' as const, instalmentId: ins.id, amount: String(gross - w), withholding: String(w), retefuente: String(w ? rf : 0), reteica: String(w ? ri : 0), reteiva: String(w ? w - rf - ri : 0), date: d, reference: `${c.usd ? 'WIRE' : 'TRX'}-${pCode}-${d.replace(/-/g, '').slice(2)}-${int(10, 99)}`, status: st, method: c.usd ? 'Transferencia internacional' : pick(['Transferencia', 'Transferencia', 'PSE', 'Consignación']), createdBy: fin.id };
           };
           const payDate = (lo: number, hi: number) => { const d = addDays(issue, int(lo, hi)); return d > TODAY ? TODAY : d; };
           if (outcome === 'paid') {
@@ -207,7 +209,8 @@ async function main() {
             const filed = addDays(issue, int(1, 4));
             const bStatus: (typeof s.billStatus.enumValues)[number] = outcome === 'paid' ? 'ACCEPTED' : outcome === 'partial' ? 'ACCEPTED' : chance(0.3) ? 'OBSERVED' : chance(0.5) ? 'FILED' : 'ISSUED';
             const [b] = await db.insert(s.bills).values({
-              projectId: project.id, instalmentId: ins.id, number: `CC-${pCode}-${String(bn).padStart(3, '0')}`, amount: String(amt), issueDate: issue, concept: name, status: bStatus,
+              projectId: project.id, instalmentId: ins.id, number: `CC-${pCode}-${String(bn).padStart(3, '0')}`, amount: String(amt), taxBase: String(Math.round((amt / 1.19) * 100) / 100), vat: (amt - Math.round((amt / 1.19) * 100) / 100).toFixed(2),
+              issueDate: issue, dueDate: ins.dueDate, issuedAt: new Date(`${issue}T15:00:00Z`), concept: name, status: bStatus,
               filingNumber: bStatus === 'ISSUED' ? null : `${c.abbr}-${int(1000, 9999)}`, filedAt: bStatus === 'ISSUED' ? null : filed,
               observation: bStatus === 'OBSERVED' ? pick(['Falta certificado del supervisor', 'Planilla PILA no corresponde al periodo', 'Corregir el valor en letras']) : null,
             }).returning();
@@ -215,6 +218,15 @@ async function main() {
             const complete = bStatus === 'ACCEPTED' || chance(0.4);
             await db.insert(s.billSupports).values((['REPORT', 'SUPERVISOR_CERT', 'PILA', 'RUT'] as const).map((kind, x) => ({ billId: b.id, kind, done: complete || x >= 2 || chance(0.4) })));
             audit.push({ userId: fin.id, action: 'create', entity: 'bill', entityId: b.id, summary: b.number, at: stamp(issue) });
+            // Overdue, still open: the client promised a payment, sometimes already late.
+            if (outcome !== 'paid' && due < TODAY && chance(0.6)) {
+              const contact = addDays(due, int(2, 8));
+              await db.insert(s.commitments).values({
+                billId: b.id, projectId: project.id, contactDate: contact > TODAY ? TODAY : contact, promisedDate: addDays(contact > TODAY ? TODAY : contact, int(5, 25)),
+                amount: String(round(amt * pick([0.3, 0.5, 1]) * (outcome === 'partial' ? 0.4 : 1), 10_000)), ownerId: fin.id, createdBy: fin.id,
+                notes: pick(['Tesorería confirma pago en el próximo ciclo', 'Pendiente firma del ordenador del gasto', 'Promete transferencia parcial']),
+              });
+            }
           }
         }
         const risk = overdueDays > 45 ? 'HIGH' : overdueDays > 0 || status === 'PAUSED' ? 'MEDIUM' : 'LOW';

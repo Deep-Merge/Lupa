@@ -1,59 +1,94 @@
 'use client';
 
 import { useMemo, useState } from 'react';
+import { useSearchParams } from 'next/navigation';
 import useSWR from 'swr';
 import { useTranslations } from 'next-intl';
+import { FilePlus2, FileCheck2, FileWarning, Files, ReceiptText } from 'lucide-react';
 import { canWrite } from '@lupa/core';
-import { useFmt } from '@/lib/providers';
-import type { BillRow, BillStatus, ProjectDetail } from '@/lib/types';
+import { qs } from '@/lib/api';
+import { useFmt, usePrefs } from '@/lib/providers';
+import type { BillRow, BillStatus, ReceivablesData } from '@/lib/types';
 import { useMe } from '@/components/shell';
-import { BillPanel } from '@/components/bill-panel';
-import { BillBadge, DataTable, Drawer, ErrorState, LoadingCards, PageHeader, Progress, Segmented, Skeleton } from '@/components/ui';
+import { BillDialog, BillForm, COLLECTION_TONE, type BillFormValue } from '@/components/bill-detail';
+import { Badge, BillBadge, DataTable, ErrorState, Item, KpiCard, LoadingCards, PageHeader, Progress, Stagger, Tabs } from '@/components/ui';
 import { CompanyTag } from '@/components/company';
 
-const FILTERS: ('ALL' | BillStatus)[] = ['ALL', 'DRAFT', 'ISSUED', 'FILED', 'OBSERVED', 'ACCEPTED'];
+type Tab = 'PLANNED' | BillStatus;
+const TABS: Tab[] = ['PLANNED', 'DRAFT', 'ISSUED', 'FILED', 'OBSERVED', 'ACCEPTED', 'CANCELLED'];
 
 export default function Billing() {
   const t = useTranslations('billing');
   const tc = useTranslations('common');
   const ts = useTranslations('enums.billStatus');
+  const tcol = useTranslations('enums.billCollection');
+  const tr = useTranslations('receivables');
   const fmt = useFmt();
   const me = useMe();
-  const { data, error, mutate } = useSWR<BillRow[]>('/bills');
-  const [status, setStatus] = useState<'ALL' | BillStatus>('ALL');
-  const [open, setOpen] = useState<BillRow | null>(null);
-  const rows = useMemo(() => (data ?? []).filter((b) => status === 'ALL' ? b.status !== 'CANCELLED' : b.status === status), [data, status]);
-  const count = (s: BillStatus) => data?.filter((b) => b.status === s).length ?? 0;
+  const sp = useSearchParams();
+  const { currency, cutoff } = usePrefs();
+  const role = me?.user.role;
+  const can = (a: Parameters<typeof canWrite>[1]) => !!role && canWrite(role, a);
+  const { data, error, mutate } = useSWR<BillRow[]>(`/bills${qs({ cutoff })}`);
+  const { data: rec, mutate: mutateRec } = useSWR<ReceivablesData>(`/receivables${qs({ currency, cutoff })}`);
+  const [tab, setTab] = useState<Tab>((sp.get('tab') as Tab | null) ?? 'ISSUED');
+  const [open, setOpen] = useState<string | null>(sp.get('open'));
+  const [form, setForm] = useState<BillFormValue | null>(null);
+
+  const mine = useMemo(() => (data ?? []).filter((b) => (b.currency ?? 'COP') === currency), [data, currency]);
+  const rows = useMemo(() => mine.filter((b) => b.status === tab), [mine, tab]);
+  const planned = (rec?.toBill ?? []).filter((i) => !i.draftBillId);
+  const live = mine.filter((b) => b.status !== 'DRAFT' && b.status !== 'CANCELLED');
+  const billed = live.reduce((a, b) => a + Number(b.amount), 0);
+  const incomplete = mine.filter((b) => b.status !== 'CANCELLED' && (b.supportsDone ?? 0) < (b.supportsTotal ?? 4)).length;
+  const count = (s: Tab) => (s === 'PLANNED' ? planned.length : mine.filter((b) => b.status === s).length);
+  const changed = () => { mutate(); mutateRec(); };
 
   return (
     <>
       <PageHeader title={t('title')} sub={t('subtitle')} />
-      <div style={{ marginBottom: 18, overflowX: 'auto' }} className="thin">
-        <Segmented<'ALL' | BillStatus> size="sm" value={status} onChange={setStatus} options={FILTERS.map((s) => ({ value: s, label: s === 'ALL' ? tc('all') : ts(s), count: s === 'ALL' ? (data?.filter((b) => b.status !== 'CANCELLED').length ?? 0) : count(s) }))} />
-      </div>
-      {error ? <ErrorState onRetry={() => mutate()} /> : !data ? <LoadingCards n={3} /> : (
-        <DataTable<BillRow> rows={rows} onRow={setOpen} search={(b) => `${b.number} ${b.projectName} ${b.clientName} ${b.filingNumber ?? ''}`} initialSort={{ key: 'date', dir: -1 }}
-          cols={[
-            { key: 'num', label: t('number'), sort: (b) => b.number, render: (b) => <span className="num" style={{ fontWeight: 600 }}>{b.number}</span> },
-            { key: 'proj', label: tc('project'), sort: (b) => b.projectName ?? '', render: (b) => <div><div style={{ fontWeight: 500 }}>{b.projectName}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}><CompanyTag id={b.companyId} />{b.clientName} · {b.instalmentName}</div></div> },
-            { key: 'date', label: tc('date'), sort: (b) => b.issueDate, render: (b) => <span className="num">{fmt.date(b.issueDate)}</span> },
-            { key: 'amt', label: tc('amount'), align: 'r', sort: (b) => Number(b.amount), render: (b) => <span className="num" style={{ fontWeight: 600 }}>{fmt.money(b.amount, b.currency ?? 'COP')}</span> },
-            { key: 'sup', label: t('supports'), width: 140, render: (b) => <div style={{ display: 'grid', gap: 4 }}><Progress value={b.supportsTotal ? ((b.supportsDone ?? 0) / b.supportsTotal) * 100 : 0} /><span className="num" style={{ fontSize: 12, color: 'var(--muted)' }}>{b.supportsDone}/{b.supportsTotal}</span></div> },
-            { key: 'filing', label: t('filingNumber'), render: (b) => <span className="num">{b.filingNumber ?? '—'}</span>, hideSm: true },
-            { key: 'st', label: tc('status'), sort: (b) => b.status, render: (b) => <BillBadge status={b.status} /> },
-          ]} />
+      {error ? <ErrorState onRetry={() => mutate()} /> : !data ? <LoadingCards n={4} /> : (
+        <Stagger style={{ display: 'grid', gap: 18 }}>
+          <div className="grid-kpi">
+            <Item><KpiCard main label={t('kpiBilled')} icon={ReceiptText} value={<span className="num">{fmt.compact(billed, currency)}</span>} note={t('kpiBilledNote')} /></Item>
+            <Item><KpiCard label={t('kpiFiled')} icon={FileCheck2} value={<span className="num">{count('FILED')}</span>} /></Item>
+            <Item><KpiCard label={t('kpiObserved')} icon={FileWarning} value={<span className="num" style={{ color: count('OBSERVED') ? 'var(--amber)' : undefined }}>{count('OBSERVED')}</span>} /></Item>
+            <Item><KpiCard label={t('kpiIncomplete')} icon={Files} value={<span className="num" style={{ color: incomplete ? 'var(--berry)' : undefined }}>{incomplete}</span>} note={t('kpiIncompleteNote')} /></Item>
+          </div>
+          <Item>
+            <div style={{ overflowX: 'auto', marginBottom: 16 }} className="thin">
+              <Tabs<Tab> value={tab} onChange={setTab} tabs={TABS.map((s) => ({ value: s, label: s === 'PLANNED' ? t('planned') : ts(s), count: count(s) || undefined }))} />
+            </div>
+            {tab === 'PLANNED' ? (
+              <DataTable rows={planned} empty={tc('empty')} search={(i) => `${i.projectName} ${i.name}`} initialSort={{ key: 'issue', dir: 1 }} cols={[
+                { key: 'inst', label: t('instalment'), sort: (i) => i.name, render: (i) => <div><div style={{ fontWeight: 600 }}>{i.name}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}><CompanyTag id={i.companyId} />{i.projectName}</div></div> },
+                { key: 'issue', label: t('issue'), sort: (i) => i.issueDate, render: (i) => <span className="num">{fmt.date(i.issueDate)}</span> },
+                { key: 'due', label: t('due'), render: (i) => <span className="num">{fmt.date(i.dueDate)}</span> },
+                { key: 'amt', label: t('value'), align: 'r', sort: (i) => Number(i.amount), render: (i) => <span className="num" style={{ fontWeight: 600 }}>{fmt.money(i.amount, currency)}</span> },
+                ...(can('billing') ? [{ key: 'act', label: '', align: 'r' as const, render: (i: ReceivablesData['toBill'][number]) => (
+                  <button className="btn btn-ghost btn-sm" onClick={(e) => { e.stopPropagation(); setForm({ mode: 'new', instalment: i, project: { code: i.projectCode ?? '', companyId: i.companyId }, currency }); }}><FilePlus2 size={14} />{tr('createBill')}</button>
+                ) }] : []),
+              ]} />
+            ) : (
+              <DataTable<BillRow> rows={rows} onRow={(b) => setOpen(b.id)} empty={tc('empty')} search={(b) => `${b.number} ${b.projectName} ${b.clientName} ${b.filingNumber ?? ''}`} initialSort={{ key: 'due', dir: 1 }}
+                cols={[
+                  { key: 'num', label: t('number'), sort: (b) => b.number, render: (b) => <div><span className="num" style={{ fontWeight: 600 }}>{b.number}</span><div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{b.instalmentName}</div></div> },
+                  { key: 'proj', label: tc('project'), sort: (b) => b.projectName ?? '', render: (b) => <div><div style={{ fontWeight: 500 }}>{b.projectName}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}><CompanyTag id={b.companyId} />{b.clientName}</div></div> },
+                  { key: 'issue', label: t('issue'), sort: (b) => b.issueDate, hideSm: true, render: (b) => <span className="num">{fmt.date(b.issueDate)}</span> },
+                  { key: 'due', label: t('due'), sort: (b) => b.dueDate ?? '', render: (b) => <span className="num" style={{ color: b.collection === 'OVERDUE' ? 'var(--berry)' : undefined }}>{fmt.date(b.dueDate)}</span> },
+                  { key: 'amt', label: t('value'), align: 'r', sort: (b) => Number(b.amount), render: (b) => <span className="num" style={{ fontWeight: 600 }}>{fmt.money(b.amount, b.currency ?? currency)}</span> },
+                  { key: 'bal', label: t('balance'), align: 'r', sort: (b) => Number(b.balance), render: (b) => <span className="num" style={{ color: Number(b.balance) > 0 ? 'var(--ink)' : 'var(--muted)' }}>{fmt.money(b.balance ?? 0, b.currency ?? currency)}</span> },
+                  { key: 'sup', label: t('supports'), width: 110, hideSm: true, render: (b) => <div style={{ display: 'grid', gap: 4 }}><Progress value={b.supportsTotal ? ((b.supportsDone ?? 0) / b.supportsTotal) * 100 : 0} /><span className="num" style={{ fontSize: 12, color: 'var(--muted)' }}>{b.supportsDone}/{b.supportsTotal}</span></div> },
+                  { key: 'filing', label: t('filingNumber'), hideSm: true, render: (b) => <span className="num">{b.filingNumber ?? '—'}</span> },
+                  { key: 'st', label: tc('status'), sort: (b) => b.status, render: (b) => <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap' }}><BillBadge status={b.status} />{b.collection && b.collection !== 'CURRENT' && <Badge value={COLLECTION_TONE[b.collection]} label={tcol(b.collection)} />}</span> },
+                ]} />
+            )}
+          </Item>
+        </Stagger>
       )}
-      <Drawer open={!!open} onClose={() => setOpen(null)} title={open?.number ?? ''} sub={open ? `${open.projectName} · ${open.clientName}` : undefined}>
-        {open && <BillFromProject bill={open} canEdit={!!me && canWrite(me.user.role, 'billing')} onDone={() => mutate()} />}
-      </Drawer>
+      <BillDialog id={open} onClose={() => setOpen(null)} onChanged={changed} canBill={can('billing')} canPay={can('payments')} canCollect={can('receivables')} />
+      <BillForm value={form} onClose={() => setForm(null)} onDone={(b) => { changed(); setTab('DRAFT'); setOpen(b.id); }} />
     </>
   );
 }
 
-/** The list carries counts only; the project gives the full bill with its supports. */
-function BillFromProject({ bill, canEdit, onDone }: { bill: BillRow; canEdit: boolean; onDone(): void }) {
-  const { data, mutate } = useSWR<ProjectDetail>(`/projects/${bill.projectId}`);
-  const full = data?.bills?.find((b) => b.id === bill.id);
-  if (!data || !full) return <div style={{ display: 'grid', gap: 14 }}><Skeleton h={28} w="60%" /><Skeleton h={10} /><Skeleton h={120} /></div>;
-  return <BillPanel bill={{ ...full, instalmentName: bill.instalmentName }} currency={data.currency} canEdit={canEdit} onDone={() => { mutate(); onDone(); }} />;
-}

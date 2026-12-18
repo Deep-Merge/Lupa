@@ -3,6 +3,7 @@ import type { Messages } from './es';
 /** English. Typed against the Spanish catalogue, so a missing key fails the build. */
 const en: Messages = {
   common: {
+    openNewTab: 'Open in a new tab',
     save: 'Save', saving: 'Saving…', cancel: 'Cancel', close: 'Close', edit: 'Edit', add: 'Add', create: 'Create', delete: 'Delete',
     clear: 'Clear', prevMonth: 'Previous month', nextMonth: 'Next month', pickDate: 'Choose a date', page: 'Page {n} of {total}', showing: '{from}–{to} of {total}', prev: 'Previous', next: 'Next',
     suggested: 'Suggested', recent: 'Recent', jumpTo: 'Go to',
@@ -143,6 +144,15 @@ const en: Messages = {
     pdf: 'View PDF', pdfEs: 'PDF in Spanish', pdfEn: 'PDF in English', next: 'Next step',
     toIssued: 'Mark as issued', toFiled: 'Record filing', toAccepted: 'Mark as accepted', toObserved: 'Record observation', toCancel: 'Cancel',
     refile: 'File again', supportsDone: '{done} of {total} supports', oneActive: 'Only one active collection invoice per instalment.',
+    kpiBilled: 'Billed', kpiBilledNote: 'Issued invoices, cancelled ones left out', kpiFiled: 'Filed', kpiObserved: 'Observed', kpiIncomplete: 'Incomplete supports', kpiIncompleteNote: 'Active invoices with fewer than 4 supports',
+    planned: 'Planned', docType: 'Document type', taxBase: 'Pre-VAT base', vat: 'VAT', vatRate: 'Apply 19 % VAT', value: 'Value', paid: 'Paid', balance: 'Balance', due: 'Due', issue: 'Issued',
+    notes: 'Notes', create: 'Create collection invoice', edit: 'Edit draft', numberAuto: 'Leave empty to number it automatically ({example})', valueHint: 'Value = base + VAT. It can’t exceed the instalment.',
+    act: { issue: 'Issue', file: 'File', accept: 'Accept', observe: 'Record observation', correct: 'Correct and refile', cancel: 'Cancel invoice' },
+    issueText: 'It is issued today and falls due in {days} days, the company’s payment term. From then on the value, dates and number are locked.',
+    issueBlocked: 'Before issuing, the linked deliverables must be accepted.', cancelText: 'Invoice {n} is cancelled and its instalment goes back to planned. Write the reason.', observeText: 'Write what the client observed. Correcting files it again.',
+    deliverables: 'Linked deliverables', noDeliverables: 'No deliverables linked to the instalment.', paymentsT: 'Payments applied', commitments: 'Collection follow-up', newCommitment: 'Record collection follow-up',
+    print: 'Print draft', draftNote: 'Printed draft: not a valid electronic invoice.', upload: 'Upload PDF', replace: 'Replace', remove: 'Remove', view: 'View', pdfHint: 'PDF only, up to 15 MB. The file also stays in the project’s documents.',
+    flowT: 'Flow', locked: 'Locked: issued on {date}', cancelReason: 'Cancellation reason', registerPayment: 'Record payment', noPayments: 'No payments applied.', openBill: 'Open invoice',
   },
   payments: {
     title: 'Payments received', subtitle: 'Every payment with its withholding, reference and status.', new: 'Record payment', direction: 'Type',
@@ -151,6 +161,10 @@ const en: Messages = {
     reverseTitle: 'Reverse payment', reverseText: 'The original record is kept. Write the reason for the reversal.', reason: 'Reason',
     lockedNote: 'A confirmed payment is never edited: it is corrected with a reversal.', settlesTotal: 'Settles {amount} of the instalment',
     remaining: 'Instalment balance: {amount}', inbound: 'Inflow', outbound: 'Outflow', reversedBy: 'Reversed: {reason}',
+    kpiReceived: 'Received in bank', kpiWithholdings: 'Withholdings', kpiWithholdingsNote: 'Not cash', kpiApplied: 'Total applied', kpiAppliedNote: 'Bank + withholdings', kpiToReconcile: 'To reconcile', kpiToReconcileNote: '{n} confirmed, not reconciled',
+    retefuente: 'Retefuente', reteica: 'ReteICA', reteiva: 'ReteIVA', gross: 'Total applied', bill: 'Issued invoice', order: 'Linked income order', orderDirect: 'Direct payment (no order)', ordersLater: 'Income orders arrive with the orders module.',
+    recordAs: 'Status when recorded', reversalDate: 'Reversal date', reversalHint: 'Between the payment date and today. Until then the payment still counts at earlier cut-offs.', billBalance: 'Invoice balance: {amount}', appliesNote: 'Applies {amount} · {rest} left',
+    dateHint: 'Between the invoice issue date ({date}) and today.', projectBill: 'Project and invoice', cashZero: 'Can be 0 when only withholdings apply.',
   },
   costs: {
     title: 'Costs and team', subtitle: 'Expenses by project and payments to each team member.', expenses: 'Expenses', team: 'Team',
@@ -161,6 +175,9 @@ const en: Messages = {
   receivables: {
     title: 'Receivables', subtitle: 'What you are owed, by age and by project.', aging: 'Receivables ageing', daysLate: 'Days late',
     toBillTitle: 'Not yet billed', overdueOnly: 'Overdue only', bill: 'Collection invoice', noRows: 'Nothing left to collect.',
+    kpiBroken: 'Broken commitments', commitments: 'Payment commitments', newCommitment: 'New commitment', contactDate: 'Contact date', promisedDate: 'Promised date', promisedAmount: 'Promised amount',
+    owner: 'Owner', createBill: 'Create invoice', draftExists: 'Draft {n}', commitment: 'Commitment', noCommitments: 'No commitments recorded.', brokenNote: 'A pending commitment past its date shows as broken.',
+    markKept: 'Kept', markBroken: 'Broken', markCancelled: 'Cancel', amountHint: 'Up to the invoice balance ({amount}).',
   },
   documents: {
     title: 'Documents', new: 'New document', upload: 'Upload file', uploadNew: 'Upload new version', kind: 'Type',
@@ -170,8 +187,8 @@ const en: Messages = {
   },
   audit: { title: 'Audit log', subtitle: 'Who did what, and when.', who: 'User', what: 'Action', when: 'Date and time', entity: 'Record', loadMore: 'Load more',
     company: 'Company', module: 'Module', detail: 'Detail', all: 'All', group: 'Group', searchHint: 'Search by user, action or detail',
-    entities: { client: 'Clients', contact: 'Contacts', contract: 'Contracts', project: 'Projects', instalment: 'Instalments', bill: 'Collection invoices', payment: 'Payments', expense: 'Costs', teamMember: 'Team', document: 'Documents', user: 'Users', company: 'Companies', opportunity: 'Opportunities', quote: 'Quotes', task: 'Activities', hours: 'Hours', deliverable: 'Deliverables', change: 'Changes', risk: 'Risks', amendment: 'Amendments', settings: 'Settings', system: 'System' },
-    actions: { create: 'Created', update: 'Edited', delete: 'Deleted', invite: 'Invited', resendInvite: 'Resent invitation', upload: 'Uploaded a file', addMember: 'Added to team', removeMember: 'Removed from team', teamPayment: 'Paid fees', support: 'Billing support', seed: 'Loaded data', status: 'Changed status to', stage: 'Moved to stage', newVersion: 'New version', toContract: 'Converted to contract', portalPreview: 'Viewed the portal', amendment: 'Recorded amendment', reopen: 'Reopened' },
+    entities: { client: 'Clients', contact: 'Contacts', contract: 'Contracts', project: 'Projects', instalment: 'Instalments', bill: 'Collection invoices', payment: 'Payments', expense: 'Costs', teamMember: 'Team', document: 'Documents', user: 'Users', company: 'Companies', opportunity: 'Opportunities', quote: 'Quotes', task: 'Activities', hours: 'Hours', deliverable: 'Deliverables', change: 'Changes', risk: 'Risks', amendment: 'Amendments', settings: 'Settings', system: 'System', commitment: 'Payment commitments' },
+    actions: { create: 'Created', update: 'Edited', delete: 'Deleted', invite: 'Invited', resendInvite: 'Resent invitation', upload: 'Uploaded a file', addMember: 'Added to team', removeMember: 'Removed from team', teamPayment: 'Paid fees', support: 'Billing support', seed: 'Loaded data', status: 'Changed status to', stage: 'Moved to stage', newVersion: 'New version', toContract: 'Converted to contract', portalPreview: 'Viewed the portal', amendment: 'Recorded amendment', reopen: 'Reopened', removeSupport: 'Removed a support' },
   },
   users: {
     title: 'Users and roles', subtitle: 'People with access to Lupa, their role and the company they can see.', invite: 'Invite user', role: 'Role', inviteHint: 'They’ll get a link to create their password.',
@@ -221,6 +238,9 @@ const en: Messages = {
     riskStatus: { OPEN: 'Open', MITIGATING: 'Mitigating', CLOSED: 'Closed' },
     projectRole: { DIRECTOR: 'Director', MANAGER: 'Manager', COORDINATOR: 'Coordinator', TECH_LEAD: 'Tech lead', ARCHITECT: 'Architect', BACKEND: 'Backend', FRONTEND: 'Frontend', FULLSTACK: 'Full stack', UX_UI: 'UX/UI', DATA_ANALYST: 'Data analyst', DATA_ENGINEER: 'Data engineer', QA: 'QA', DEVOPS: 'DevOps', FINANCE: 'Finance', OTHER: 'Other' },
     instalmentState: { PLANNED: 'Planned', ISSUED: 'Issued', PARTIAL: 'Partly paid', PAID: 'Paid', OVERDUE: 'Overdue', CANCELLED: 'Cancelled' },
+    billDocType: { BILL: 'Collection invoice', EINVOICE: 'Electronic invoice (external reference)' },
+    billCollection: { PAID: 'Paid', OVERDUE: 'Overdue', CURRENT: 'Current' },
+    commitmentStatus: { PENDING: 'Pending', KEPT: 'Kept', BROKEN: 'Broken', CANCELLED: 'Cancelled' },
     billStatus: { DRAFT: 'Draft', ISSUED: 'Issued', FILED: 'Filed', OBSERVED: 'Observed', ACCEPTED: 'Accepted', CANCELLED: 'Cancelled' },
     support: { REPORT: 'Activity report', SUPERVISOR_CERT: 'Supervisor certificate', PILA: 'PILA social security form', RUT: 'RUT tax registration', OTHER: 'Other' },
     paymentStatus: { RECORDED: 'Recorded', CONFIRMED: 'Confirmed', RECONCILED: 'Reconciled', REVERSED: 'Reversed' },
@@ -230,13 +250,18 @@ const en: Messages = {
     documentKind: { CONTRACT: 'Contract', BILL_SUPPORT: 'Billing support', MINUTES: 'Minutes', BILL: 'Collection invoice', RECEIPT: 'Receipt', REPORT: 'Report', OTHER: 'Other' },
     userStatus: { INVITED: 'Invited', ACTIVE: 'Active', SUSPENDED: 'Suspended' },
     aging: { CURRENT: 'Current', D1_30: '1–30 days', D31_60: '31–60 days', D61_90: '61–90 days', D90_PLUS: 'Over 90 days' },
-    method: { Transferencia: 'Bank transfer', Cheque: 'Cheque', Consignación: 'Bank deposit', Efectivo: 'Cash' },
+    method: { Transferencia: 'Bank transfer', Cheque: 'Cheque', Consignación: 'Bank deposit', Efectivo: 'Cash', Otro: 'Other' },
     searchType: { project: 'Project', client: 'Client', contract: 'Contract', bill: 'Collection invoice', payment: 'Payment' },
   },
   alerts: {
     overdue: 'Overdue by {days}', dueSoon: 'Due in {days}', toBill: 'Instalment to bill', missingDoc: 'Missing document', billObserved: 'Collection invoice observed',
   },
   errors: {
+    billTaxMismatch: 'The value must be the base plus VAT.', billLocked: 'The invoice was issued: value, dates and number are locked.', deliverableNotAccepted: 'The deliverables linked to the instalment must be accepted before issuing.',
+    cancelWithReservations: 'Orders reserve part of this invoice’s balance.', duplicateBillNumber: 'That number already exists in the company.', paymentBeforeIssue: 'The payment can’t be dated before the invoice was issued.',
+    paymentAfterCutoff: 'The payment can’t be dated in the future.', reversalBeforePayment: 'The reversal can’t be dated before the payment.', reversalAfterToday: 'The reversal can’t be dated in the future.',
+    commitmentExceedsBalance: 'The commitment exceeds the invoice balance.', promiseBeforeContact: 'The promised date can’t be before the contact.', commitmentClosed: 'The commitment is already closed.',
+    pdfOnly: 'Only PDF files are accepted.', fileTooLarge: 'The file is larger than 15 MB.',
     generic: 'Something went wrong. Please try again.', network: 'Can’t reach the server.', forbidden: 'Your profile can’t do this.', notFound: 'We couldn’t find this record.',
     validation: 'Please check the highlighted fields.', badCredentials: 'Wrong email or password.', suspended: 'Your user is suspended.', badCode: 'That code isn’t valid.',
     badToken: 'The link expired or was already used.', amountPositive: 'The amount must be greater than zero.', withholdingNegative: 'Withholding can’t be negative.',
