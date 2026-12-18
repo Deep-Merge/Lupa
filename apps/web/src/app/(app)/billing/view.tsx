@@ -9,6 +9,7 @@ import type { BillRow, BillStatus, ProjectDetail } from '@/lib/types';
 import { useMe } from '@/components/shell';
 import { BillPanel } from '@/components/bill-panel';
 import { BillBadge, DataTable, Drawer, ErrorState, LoadingCards, PageHeader, Progress, Segmented, Skeleton } from '@/components/ui';
+import { CompanyTag } from '@/components/company';
 
 const FILTERS: ('ALL' | BillStatus)[] = ['ALL', 'DRAFT', 'ISSUED', 'FILED', 'OBSERVED', 'ACCEPTED'];
 
@@ -34,7 +35,7 @@ export default function Billing() {
         <DataTable<BillRow> rows={rows} onRow={setOpen} search={(b) => `${b.number} ${b.projectName} ${b.clientName} ${b.filingNumber ?? ''}`} initialSort={{ key: 'date', dir: -1 }}
           cols={[
             { key: 'num', label: t('number'), sort: (b) => b.number, render: (b) => <span className="num" style={{ fontWeight: 600 }}>{b.number}</span> },
-            { key: 'proj', label: tc('project'), sort: (b) => b.projectName ?? '', render: (b) => <div><div style={{ fontWeight: 500 }}>{b.projectName}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{b.clientName} · {b.instalmentName}</div></div> },
+            { key: 'proj', label: tc('project'), sort: (b) => b.projectName ?? '', render: (b) => <div><div style={{ fontWeight: 500 }}>{b.projectName}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}><CompanyTag id={b.companyId} />{b.clientName} · {b.instalmentName}</div></div> },
             { key: 'date', label: tc('date'), sort: (b) => b.issueDate, render: (b) => <span className="num">{fmt.date(b.issueDate)}</span> },
             { key: 'amt', label: tc('amount'), align: 'r', sort: (b) => Number(b.amount), render: (b) => <span className="num" style={{ fontWeight: 600 }}>{fmt.money(b.amount, b.currency ?? 'COP')}</span> },
             { key: 'sup', label: t('supports'), width: 140, render: (b) => <div style={{ display: 'grid', gap: 4 }}><Progress value={b.supportsTotal ? ((b.supportsDone ?? 0) / b.supportsTotal) * 100 : 0} /><span className="num" style={{ fontSize: 12, color: 'var(--muted)' }}>{b.supportsDone}/{b.supportsTotal}</span></div> },

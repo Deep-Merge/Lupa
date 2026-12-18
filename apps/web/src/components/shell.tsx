@@ -17,6 +17,7 @@ import type { Me, ProjectRow } from '@/lib/types';
 import { Segmented, ease } from './ui';
 import { DateInput } from './date-input';
 import { Brand } from './brand';
+import { CompanySwitcher } from './company';
 
 type NavKey =
   | 'dashboard' | 'notifications' | 'clients' | 'opportunities' | 'quotes' | 'contracts' | 'projects' | 'tasks' | 'support' | 'licences'
@@ -235,6 +236,7 @@ function TopBar({ me, onMenu, onSearch }: { me: Me; onMenu(): void; onSearch(): 
       <button className="btn btn-quiet btn-icon lg-hide" onClick={onMenu} aria-label="Menu"><Menu size={18} /></button>
       <div className="crumb sm-hide"><span>Lupa</span><ChevronRight size={13} /><b>{page}</b></div>
       <div style={{ flex: 1 }} />
+      <span className="sm-hide"><CompanySwitcher /></span>
       <button onClick={onSearch} className="tb-search" aria-label={t('search')}>
         <Search size={14} /><span className="sm-hide">{t('search')}</span><kbd className="sm-hide">Ctrl K</kbd>
       </button>

@@ -12,6 +12,7 @@ import { useMe } from '@/components/shell';
 import { PaymentDrawer } from '@/components/forms';
 import { PaymentActions } from '@/components/payment-actions';
 import { DataTable, ErrorState, LoadingCards, PageHeader, PaymentBadge, Segmented } from '@/components/ui';
+import { CompanyTag } from '@/components/company';
 
 export default function Payments() {
   const t = useTranslations('payments');
@@ -44,7 +45,7 @@ export default function Payments() {
         <DataTable rows={rows} search={(p) => `${p.reference} ${p.projectName} ${p.clientName} ${p.instalmentName ?? ''}`} initialSort={{ key: 'date', dir: -1 }}
           cols={[
             { key: 'date', label: tc('date'), sort: (p) => p.date, render: (p) => <span className="num">{fmt.date(p.date)}</span> },
-            { key: 'proj', label: tc('project'), sort: (p) => p.projectName ?? '', render: (p) => <div><Link className="link-teal" href={`/projects/${p.projectId}?tab=billing`}>{p.projectName}</Link><div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{p.instalmentName ?? '—'}</div></div> },
+            { key: 'proj', label: tc('project'), sort: (p) => p.projectName ?? '', render: (p) => <div><Link className="link-teal" href={`/projects/${p.projectId}?tab=billing`}>{p.projectName}</Link><div style={{ fontSize: 12.5, color: 'var(--muted)' }}><CompanyTag id={p.companyId} />{p.instalmentName ?? '—'}</div></div> },
             { key: 'ref', label: t('reference'), render: (p) => <div><span className="num">{p.reference}</span>{p.method && <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{tm.has(p.method as 'Cheque') ? tm(p.method as 'Cheque') : p.method}</div>}</div> },
             { key: 'amt', label: t('amountReceived'), align: 'r', sort: (p) => Number(p.amount), render: (p) => <span className="num" style={{ fontWeight: 600, textDecoration: p.status === 'REVERSED' ? 'line-through' : undefined, color: p.status === 'REVERSED' ? 'var(--muted)' : undefined }}>{fmt.money(p.amount, p.currency ?? 'COP')}</span> },
             { key: 'wh', label: t('withholding'), align: 'r', render: (p) => <span className="num" style={{ color: 'var(--muted)' }}>{Number(p.withholding) > 0 ? fmt.money(p.withholding, p.currency ?? 'COP') : '—'}</span> },

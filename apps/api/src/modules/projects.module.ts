@@ -3,11 +3,14 @@ import { InjectDrizzle } from '@nestjs/drizzle';
 import { CurrentUser } from '@nestjs/authentication';
 import { and, asc, desc, eq } from 'drizzle-orm';
 import { z } from 'zod';
-import { D, checkProjectAllocation, metrics, seesMoney, sum } from '@lupa/core';
+import { D, canCreateProjects, checkProjectAllocation, inCompany, metrics, seesMoney, sum, type CompanyScope } from '@lupa/core';
 import {
   billSupports, bills, clients, contracts, documentVersions, documents, expenses, instalments, payments, projectMembers, projects, teamMembers, users,
 } from '../db/schema.js';
-import { Area, AuditService, type AuthUser, type Db, fail, notFound, RuleException, todayBogota } from '../common/common.js';
+import {
+  Area, AuditService, InScope, type AuthUser, type Db, fail, inScope, notFound, RuleException, todayBogota, uniqueViolation,
+} from '../common/common.js';
+import { activeCompany, clientInScope } from './clients.module.js';
 import { Cur, DayStr, LedgerService, Money, hideMoney, withState } from '../common/ledger.js';
 
 const ProjectIn = z.object({
@@ -37,11 +40,11 @@ export class ProjectsController {
   ) {}
 
   @Get()
-  async list(@CurrentUser() u: AuthUser, @Query('cutoff') cutoffQ?: string) {
+  async list(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Query('cutoff') cutoffQ?: string) {
     const cutoff = cutoffQ ?? todayBogota();
     const visible = await this.ledger.visibleProjectIds(u);
-    const l = await this.ledger.load({ projectIds: visible ?? undefined });
-    const names = await this.db.select({ id: clients.id, name: clients.name }).from(clients);
+    const l = await this.ledger.load({ projectIds: visible ?? undefined, companies: scope });
+    const names = await this.db.select({ id: clients.id, name: clients.name }).from(clients).where(inScope(clients.companyId, scope));
     const leads = await this.db.select({ id: users.id, name: users.name }).from(users);
     const nameOf = (rows: { id: string; name: string }[], id: string | null) => rows.find((r) => r.id === id)?.name ?? null;
     return l.projectRows
@@ -58,10 +61,9 @@ export class ProjectsController {
   }
 
   @Get(':id')
-  async get(@CurrentUser() u: AuthUser, @Param('id') id: string, @Query('cutoff') cutoffQ?: string) {
+  async get(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Query('cutoff') cutoffQ?: string) {
     const cutoff = cutoffQ ?? todayBogota();
-    const visible = await this.ledger.visibleProjectIds(u);
-    if (visible && !visible.includes(id)) throw notFound();
+    await this.ledger.project(u, scope, id);
     const [row] = await this.db
       .select({ p: projects, clientName: clients.name, contractCode: contracts.code, contractName: contracts.name, leadName: users.name })
       .from(projects)
@@ -99,36 +101,47 @@ export class ProjectsController {
     };
   }
 
-  private async checkAllocation(next: z.infer<typeof ProjectIn> & { id?: string }) {
+  /** The contract must be the same client's (so the same company), and the lead must be able to reach that company. */
+  private async checkAllocation(next: z.infer<typeof ProjectIn> & { id?: string }, companyId: string) {
     let contract = null;
     if (next.contractId) {
       const [c] = await this.db.select().from(contracts).where(eq(contracts.id, next.contractId));
-      if (!c) fail('contractMismatch');
+      if (!c || c.companyId !== companyId) fail('contractMismatch');
       contract = c ?? null;
+    }
+    if (next.leadId) {
+      const [lead] = await this.db.select({ companyId: users.companyId }).from(users).where(eq(users.id, next.leadId));
+      if (!lead || (lead.companyId && lead.companyId !== companyId)) fail('userOtherCompany');
     }
     const siblings = next.contractId ? await this.db.select({ id: projects.id, amount: projects.amount, contractId: projects.contractId }).from(projects).where(eq(projects.contractId, next.contractId)) : [];
     fail(checkProjectAllocation({ id: next.id ?? '', clientId: next.clientId, currency: next.currency, amount: next.amount }, contract, siblings));
   }
 
   @Post()
-  async create(@CurrentUser() u: AuthUser, @Body({ schema: ProjectIn }) b: z.infer<typeof ProjectIn>) {
-    await this.checkAllocation(b);
+  async create(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Body({ schema: ProjectIn }) b: z.infer<typeof ProjectIn>) {
+    if (!canCreateProjects(u.role)) fail('forbidden');
+    const client = await clientInScope(this.db, scope, b.clientId);
+    await activeCompany(this.db, client.companyId);
+    await this.checkAllocation(b, client.companyId);
     try {
-      const [p] = await this.db.insert(projects).values(b).returning();
-      await this.audit.log(u, 'create', 'project', p.id, `${p.code} · ${p.name}`);
+      const [p] = await this.db.insert(projects).values({ ...b, companyId: client.companyId }).returning();
+      await this.audit.log(u, 'create', 'project', p.id, `${p.code} · ${p.name}`, undefined, { companyId: p.companyId });
       return p;
     } catch (e) {
-      if ((e as { cause?: { code?: string } })?.cause?.code === '23505') throw new RuleException('duplicateCode');
+      if (uniqueViolation(e)) throw new RuleException('duplicateCode');
       throw e;
     }
   }
 
   @Patch(':id')
-  async update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body({ schema: ProjectIn.partial() }) b: Partial<z.infer<typeof ProjectIn>>) {
-    const [cur] = await this.db.select().from(projects).where(eq(projects.id, id));
-    if (!cur) throw notFound();
+  async update(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: ProjectIn.partial() }) b: Partial<z.infer<typeof ProjectIn>>) {
+    const cur = await this.ledger.project(u, scope, id);
+    if (b.clientId && b.clientId !== cur.clientId) {
+      const client = await clientInScope(this.db, scope, b.clientId);
+      if (client.companyId !== cur.companyId) fail('companyLocked');
+    }
     const next = { ...cur, ...b, id } as z.infer<typeof ProjectIn> & { id: string };
-    await this.checkAllocation(next);
+    await this.checkAllocation(next, cur.companyId);
     if (b.currency && b.currency !== cur.currency) {
       const has = await this.db.select({ id: instalments.id }).from(instalments).where(eq(instalments.projectId, id)).limit(1);
       const paid = await this.db.select({ id: payments.id }).from(payments).where(eq(payments.projectId, id)).limit(1);
@@ -138,23 +151,33 @@ export class ProjectsController {
       const ins = await this.db.select().from(instalments).where(eq(instalments.projectId, id));
       if (sum(ins.filter((i) => i.status !== 'CANCELLED'), (i) => i.amount).gt(D(b.amount))) fail('projectExceeded');
     }
-    const [p] = await this.db.update(projects).set(b).where(eq(projects.id, id)).returning();
-    await this.audit.log(u, 'update', 'project', id, `${p.code} · ${p.name}`, b);
-    return p;
+    try {
+      const [p] = await this.db.update(projects).set(b).where(eq(projects.id, id)).returning();
+      await this.audit.log(u, 'update', 'project', id, `${p.code} · ${p.name}`, b, { companyId: p.companyId });
+      return p;
+    } catch (e) {
+      if (uniqueViolation(e)) throw new RuleException('duplicateCode');
+      throw e;
+    }
   }
 
   @Post(':id/members')
-  async addMember(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body({ schema: z.object({ userId: z.uuid() }) }) b: { userId: string }) {
+  async addMember(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: z.object({ userId: z.uuid() }) }) b: { userId: string }) {
+    const p = await this.ledger.project(u, scope, id);
+    const [m] = await this.db.select({ name: users.name, companyId: users.companyId }).from(users).where(eq(users.id, b.userId));
+    if (!m) throw notFound();
+    if (m.companyId && !inCompany([p.companyId], m.companyId)) fail('userOtherCompany');
     await this.db.insert(projectMembers).values({ projectId: id, userId: b.userId }).onConflictDoNothing();
-    await this.audit.log(u, 'addMember', 'project', id, b.userId);
+    await this.audit.log(u, 'addMember', 'project', id, m.name, undefined, { companyId: p.companyId });
     return { ok: true };
   }
 
   @Delete(':id/members/:userId')
   @HttpCode(204)
-  async removeMember(@CurrentUser() u: AuthUser, @Param('id') id: string, @Param('userId') userId: string) {
+  async removeMember(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Param('userId') userId: string) {
+    const p = await this.ledger.project(u, scope, id);
     await this.db.delete(projectMembers).where(and(eq(projectMembers.projectId, id), eq(projectMembers.userId, userId)));
-    await this.audit.log(u, 'removeMember', 'project', id, userId);
+    await this.audit.log(u, 'removeMember', 'project', id, userId, undefined, { companyId: p.companyId });
   }
 }
 

@@ -2,10 +2,10 @@
 
 import { createContext, useCallback, useContext, useEffect, useMemo, useState, type ReactNode } from 'react';
 import { NextIntlClientProvider, useFormatter, useTranslations } from 'next-intl';
-import { SWRConfig } from 'swr';
+import { SWRConfig, mutate as swrMutate } from 'swr';
 import { AnimatePresence, motion } from 'motion/react';
 import { formatCompact, formatMoney, type Currency } from '@lupa/core';
-import { api, ApiError, fetcher } from './api';
+import { api, ApiError, fetcher, setApiCompany } from './api';
 import es from '@/i18n/es';
 import en from '@/i18n/en';
 import type { Locale } from './types';
@@ -19,9 +19,11 @@ export function todayBogota() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
 
-/* ───────── Preferences: language, currency, cut-off, client filter ───────── */
+/* ───────── Preferences: language, currency, cut-off, company, client filter ───────── */
 
 interface Prefs {
+  /** '' = all companies. */
+  companyId: string; setCompanyId(id: string): void;
   locale: Locale; setLocale(l: Locale, persist?: boolean): void;
   currency: Currency; setCurrency(c: Currency): void;
   cutoff: string; setCutoff(d: string): void;
@@ -65,6 +67,7 @@ export function Providers({ children }: { children: ReactNode }) {
   const [currency, setCurrencyState] = useState<Currency>('COP');
   const [cutoff, setCutoffState] = useState(todayBogota());
   const [clientId, setClientIdState] = useState('');
+  const [companyId, setCompanyIdState] = useState('');
   const [toasts, setToasts] = useState<Toast[]>([]);
 
   useEffect(() => {
@@ -74,6 +77,9 @@ export function Providers({ children }: { children: ReactNode }) {
     if (l === 'es' || l === 'en') setLocaleState(l);
     const c = read('lupa-currency');
     if (c === 'COP' || c === 'USD') setCurrencyState(c);
+    const co = read('lupa-company') ?? '';
+    setApiCompany(co);
+    setCompanyIdState(co);
     setReady(true);
   }, []);
 
@@ -93,12 +99,22 @@ export function Providers({ children }: { children: ReactNode }) {
     setTimeout(() => setToasts((x) => x.filter((t) => t.id !== id)), 3600);
   }, []);
 
+  /** Switching company drops every cached figure and the client filter, then refetches for the new scope. */
+  const setCompanyId = useCallback((id: string) => {
+    setApiCompany(id);
+    write('lupa-company', id);
+    setCompanyIdState(id);
+    setClientIdState('');
+    swrMutate((key) => typeof key === 'string' && !key.startsWith('/auth/') && key !== '/companies', undefined, { revalidate: true });
+  }, []);
+
   const prefs = useMemo<Prefs>(() => ({
+    companyId, setCompanyId,
     locale, setLocale,
     currency, setCurrency: (c) => { setCurrencyState(c); write('lupa-currency', c); },
     cutoff, setCutoff: setCutoffState,
     clientId, setClientId: setClientIdState,
-  }), [locale, setLocale, currency, cutoff, clientId]);
+  }), [companyId, setCompanyId, locale, setLocale, currency, cutoff, clientId]);
 
   return (
     <PrefsCtx.Provider value={prefs}>

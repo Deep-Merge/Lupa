@@ -13,7 +13,7 @@ import { AuthStore } from './auth.store.js';
 import { users } from '../db/schema.js';
 import { type AuthUser, type Db, RuleException } from '../common/common.js';
 
-const publicUser = (u: typeof users.$inferSelect): AuthUser => ({ id: u.id, email: u.email, name: u.name, role: u.role, locale: u.locale });
+const publicUser = (u: typeof users.$inferSelect): AuthUser => ({ id: u.id, email: u.email, name: u.name, role: u.role, locale: u.locale, companyId: u.companyId });
 
 /** Reads the session cookie and loads an active user. */
 @Injectable()

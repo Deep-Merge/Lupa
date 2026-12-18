@@ -1,29 +1,21 @@
-import { Test, TestingModule } from '@nestjs/testing';
-import { INestApplication } from '@nestjs/common';
+import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
-import { App } from 'supertest/types.js';
-import { AppModule } from './../src/app.module.js';
+import { freshDb, startApp } from './helpers.js';
 
-describe('AppController (e2e)', () => {
-  let app: INestApplication<App>;
+describe('API (e2e)', () => {
+  let app: INestApplication;
+  let close: () => Promise<void>;
 
-  beforeEach(async () => {
-    const moduleFixture: TestingModule = await Test.createTestingModule({
-      imports: [AppModule],
-    }).compile();
-
-    app = moduleFixture.createNestApplication();
-    await app.init();
+  beforeAll(async () => {
+    const t = await freshDb('lupa_test_app');
+    app = await startApp(t.url);
+    close = () => t.pool.end();
+  });
+  afterAll(async () => {
+    await app?.close();
+    await close?.();
   });
 
-  it('/ (GET)', () => {
-    return request(app.getHttpServer())
-      .get('/')
-      .expect(200)
-      .expect('Hello World!');
-  });
-
-  afterEach(async () => {
-    await app.close();
-  });
+  it('GET /health is public', () => request(app.getHttpServer()).get('/health').expect(200).expect({ ok: true }));
+  it('everything else needs a session', () => request(app.getHttpServer()).get('/clients').expect(401));
 });

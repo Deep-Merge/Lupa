@@ -13,6 +13,7 @@ import type { ProjectRow, ProjectStatus, Risk } from '@/lib/types';
 import { useMe } from '@/components/shell';
 import { ProjectDrawer } from '@/components/project-form';
 import { Badge, DataTable, Empty, ErrorState, Item, LoadingCards, PageHeader, Progress, RiskBadge, Segmented, Stagger } from '@/components/ui';
+import { CompanyTag } from '@/components/company';
 
 const STATUS: ProjectStatus[] = ['ACTIVE', 'PLANNING', 'PAUSED', 'CLOSED'];
 
@@ -97,7 +98,7 @@ export default function Projects() {
             ) : (
               <DataTable rows={rows} onRow={(p) => router.push(`/projects/${p.id}`)} initialSort={{ key: 'name', dir: 1 }}
                 cols={[
-                  { key: 'name', label: tc('project'), sort: (p) => p.name, render: (p) => <div><div style={{ fontWeight: 600 }}>{p.name}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{p.code} · {p.clientName}</div></div> },
+                  { key: 'name', label: tc('project'), sort: (p) => p.name, render: (p) => <div><div style={{ fontWeight: 600 }}>{p.name}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}><CompanyTag id={p.companyId} />{p.code} · {p.clientName}</div></div> },
                   { key: 'status', label: tc('status'), sort: (p) => p.status, render: (p) => <Badge value={statusTone[p.status]} label={ts(p.status)} /> },
                   { key: 'progress', label: t('progress'), width: 150, sort: (p) => p.progress, render: (p) => <div style={{ display: 'flex', alignItems: 'center', gap: 8 }}><div style={{ flex: 1 }}><Progress value={p.progress} /></div><span className="num" style={{ fontSize: 12.5, width: 32 }}>{p.progress}%</span></div> },
                   ...(money ? [

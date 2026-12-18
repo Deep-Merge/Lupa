@@ -123,6 +123,8 @@ function MoneyDashboard({ data }: { data: DashboardData }) {
         <Item><Alerts alerts={data.alerts} currency={c} /></Item>
       </div>
 
+      {data.byCompany?.length > 1 && <Item><ByCompany data={data} /></Item>}
+
       {/* Projects and upcoming collections */}
       <div className="grid-2">
         <Item>
@@ -175,6 +177,39 @@ function MoneyDashboard({ data }: { data: DashboardData }) {
         </Item>
       </div>
     </Stagger>
+  );
+}
+
+/** "All companies": one consolidated row per company. A row opens that company's view. */
+function ByCompany({ data }: { data: DashboardData }) {
+  const t = useTranslations('dashboard');
+  const tco = useTranslations('companies');
+  const fmt = useFmt();
+  const p = usePrefs();
+  const c = data.currency;
+  return (
+    <div className="card" style={{ overflow: 'hidden' }}>
+      <div className="card-h" style={{ paddingBottom: 14 }}>
+        <div><div className="card-t">{tco('byCompany')}</div><div className="card-s">{tco('byCompanySub', { currency: c })}</div></div>
+      </div>
+      <div style={{ overflowX: 'auto' }}>
+        <table className="tbl">
+          <thead><tr><th>{tco('company')}</th><th className="r">{tco('kpiProjects')}</th><th className="r">{t('contracted')}</th><th className="r">{t('received')}</th><th className="r">{t('receivable')}</th><th className="r">{t('overdue')}</th></tr></thead>
+          <tbody>
+            {data.byCompany.map((r) => (
+              <tr key={r.id} className="row-link" tabIndex={0} onClick={() => p.setCompanyId(r.id)} onKeyDown={(e) => e.key === 'Enter' && p.setCompanyId(r.id)}>
+                <td data-l={tco('company')}><div className="co-row"><span className="co-mark" style={{ width: 30, height: 30, fontSize: 11 }}>{r.shortName.slice(0, 2).toUpperCase()}</span><div><div style={{ fontWeight: 600 }}>{r.shortName}</div><div style={{ fontSize: 12, color: 'var(--muted)' }}>{r.name}</div></div></div></td>
+                <td data-l={tco('kpiProjects')} className="r num">{r.projects}</td>
+                <td data-l={t('contracted')} className="r num">{fmt.compact(r.contracted, c)}</td>
+                <td data-l={t('received')} className="r num" style={{ color: 'var(--green)' }}>{fmt.compact(r.received, c)}</td>
+                <td data-l={t('receivable')} className="r num" style={{ fontWeight: 600 }}>{fmt.compact(r.receivable, c)}</td>
+                <td data-l={t('overdue')} className="r num" style={{ color: Number(r.overdue) > 0 ? 'var(--berry)' : 'var(--muted)' }}>{fmt.compact(r.overdue, c)}</td>
+              </tr>
+            ))}
+          </tbody>
+        </table>
+      </div>
+    </div>
   );
 }
 

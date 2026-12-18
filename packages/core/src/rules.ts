@@ -143,3 +143,34 @@ export function checkBill(
   if (bills.some((b) => b.id !== x.id && b.instalmentId === x.instalmentId && b.status !== 'CANCELLED')) return 'activeBillExists';
   return null;
 }
+
+/* ---------- Colombian tax ID (NIT) ---------- */
+
+const NIT_WEIGHTS = [3, 7, 13, 17, 19, 23, 29, 37, 41, 43, 47, 53, 59, 67, 71];
+
+/** DIAN check digit for a NIT base number (digits only). */
+export function nitCheckDigit(base: string): number {
+  const d = base.replace(/\D/g, '');
+  let total = 0;
+  for (let i = 0; i < d.length; i++) total += Number(d[d.length - 1 - i]) * NIT_WEIGHTS[i];
+  const r = total % 11;
+  return r > 1 ? 11 - r : r;
+}
+
+/** A Colombian NIT must carry its check digit: 900.123.456-7. Other countries' tax IDs are free text. */
+export function checkTaxId(taxId: string, country: string): 'invalidTaxId' | null {
+  const clean = taxId.trim();
+  if (!clean) return 'invalidTaxId';
+  if (country.trim().toLowerCase() !== 'colombia') return null;
+  const m = /^(\d{1,3}(?:\.?\d{3}){1,3})-(\d)$/.exec(clean.replace(/\s/g, ''));
+  if (!m) return 'invalidTaxId';
+  const base = m[1].replace(/\./g, '');
+  if (base.length < 6 || base.length > 10) return 'invalidTaxId';
+  return nitCheckDigit(base) === Number(m[2]) ? null : 'invalidTaxId';
+}
+
+/** 9015551231 → 901.555.123-1 */
+export function formatNit(base: string): string {
+  const d = base.replace(/\D/g, '');
+  return d.replace(/\B(?=(\d{3})+(?!\d))/g, '.') + '-' + nitCheckDigit(d);
+}

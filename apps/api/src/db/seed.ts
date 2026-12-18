@@ -14,7 +14,17 @@ const db = drizzle(process.env.DATABASE_URL!);
 async function main() {
   await db.execute(`truncate audit_log, document_versions, documents, bill_supports, bills, payments, expenses, instalments,
     project_members, projects, team_members, contracts, contacts, clients, auth_sessions, auth_mfa_totp, auth_mfa_recovery,
-    auth_mfa_failures, auth_email_tokens, users, settings restart identity cascade`);
+    auth_mfa_failures, auth_email_tokens, users, settings, companies restart identity cascade`);
+
+  /* The group's five companies (prototype). Existing work belongs to Lupa Consultores. */
+  const CO = await db.insert(s.companies).values([
+    { name: 'Lupa Consultores S.A.S.', shortName: 'Lupa Consultores', taxId: '901.555.123-8', city: 'Bogotá', address: 'Calle 93 # 11-26, Bogotá', email: 'cobros@lupa.test', phone: '+57 601 555 0100', billPrefix: 'CC', paymentTermDays: 30, taxInfo: 'Responsable de IVA · Régimen ordinario', bankInfo: 'Bancolombia · Cuenta de ahorros 123-456789-01 · A nombre de Lupa Consultores S.A.S.' },
+    { name: 'Nexo Tecnología S.A.S.', shortName: 'Nexo Tecnología', taxId: '901.631.250-0', city: 'Medellín', address: 'Carrera 43A # 1-50, Medellín', email: 'facturacion@nexo.test', phone: '+57 604 555 0200', billPrefix: 'NX', paymentTermDays: 30 },
+    { name: 'Orbe Analítica S.A.S.', shortName: 'Orbe Analítica', taxId: '900.874.512-4', city: 'Bogotá', address: 'Avenida 19 # 104-37, Bogotá', email: 'cartera@orbe.test', phone: '+57 601 555 0300', billPrefix: 'OR', paymentTermDays: 45 },
+    { name: 'Vector Investigación S.A.S.', shortName: 'Vector Investigación', taxId: '901.220.347-2', city: 'Cali', address: 'Calle 5 # 38-14, Cali', email: 'cobros@vector.test', phone: '+57 602 555 0400', billPrefix: 'VE', paymentTermDays: 30 },
+    { name: 'Prisma Datos S.A.S.', shortName: 'Prisma Datos', taxId: '901.408.776-8', city: 'Barranquilla', address: 'Carrera 53 # 82-86, Barranquilla', email: 'finanzas@prisma.test', phone: '+57 605 555 0500', billPrefix: 'PR', paymentTermDays: 60, baseCurrency: 'USD' },
+  ]).returning();
+  const lupa = CO[0].id;
 
   /* Test sign-in for development, kept only in apps/api/.env (never in code or chat). */
   let pass = process.env.SEED_ADMIN_PASSWORD;
@@ -28,15 +38,22 @@ async function main() {
   const [dir] = await db.insert(s.users).values({ email: (process.env.SEED_ADMIN_EMAIL ?? 'direccion@lupa.test').toLowerCase(), name: 'Androw Navarrete', role: 'DIRECTOR', status: 'ACTIVE', locale: 'es', passwordHash: hash }).returning();
   const [fin] = await db.insert(s.users).values({ email: 'finanzas@lupa.test', name: 'Paula Martínez', role: 'FINANCE', status: 'ACTIVE', locale: 'es', passwordHash: hash }).returning();
   const [col] = await db.insert(s.users).values({ email: 'equipo@lupa.test', name: 'Diego Rojas', role: 'COLLABORATOR', status: 'ACTIVE', locale: 'en', passwordHash: hash }).returning();
+  await db.insert(s.users).values([
+    { email: 'lider@lupa.test', name: 'Valentina Ruiz', role: 'PROJECT_LEAD', status: 'ACTIVE', locale: 'es', passwordHash: hash },
+    { email: 'comercial@lupa.test', name: 'Andrés Cárdenas', role: 'SALES', status: 'ACTIVE', locale: 'es', passwordHash: hash },
+    { email: 'auditoria@lupa.test', name: 'Lucía Herrera', role: 'AUDITOR', status: 'ACTIVE', locale: 'es', passwordHash: hash },
+    // Tied to one company: sees only Nexo Tecnología.
+    { email: 'nexo@lupa.test', name: 'Felipe Mora', role: 'FINANCE', companyId: CO[1].id, status: 'ACTIVE', locale: 'es', passwordHash: hash },
+  ]);
 
-  await db.insert(s.settings).values({ id: 1, orgName: 'Lupa Consultores S.A.S.', taxId: '901.555.123-4', city: 'Bogotá', address: 'Calle 93 # 11-26, Bogotá', email: 'cobros@lupa.test', phone: '+57 601 555 0100', billPrefix: 'CC' });
+  await db.insert(s.settings).values({ id: 1, orgName: 'Grupo Lupa' });
 
   const C = await db.insert(s.clients).values([
-    { name: 'Procuraduría General de la Nación', sector: 'Sector público', city: 'Bogotá' },
-    { name: 'Observatorio Radar Político', sector: 'Medios y análisis', city: 'Bogotá' },
-    { name: 'Asesorías Migratorias Andinas', sector: 'Servicios legales', city: 'Medellín' },
-    { name: 'Live Insight Research', sector: 'Investigación de mercados', city: 'Bogotá' },
-    { name: 'Grupo Consultor del Valle de México', sector: 'Consultoría', city: 'Ciudad de México' },
+    { companyId: lupa, name: 'Procuraduría General de la Nación', sector: 'Sector público', city: 'Bogotá' },
+    { companyId: lupa, name: 'Observatorio Radar Político', sector: 'Medios y análisis', city: 'Bogotá' },
+    { companyId: lupa, name: 'Asesorías Migratorias Andinas', sector: 'Servicios legales', city: 'Medellín' },
+    { companyId: lupa, name: 'Live Insight Research', sector: 'Investigación de mercados', city: 'Bogotá' },
+    { companyId: lupa, name: 'Grupo Consultor del Valle de México', sector: 'Consultoría', city: 'Ciudad de México' },
   ]).returning();
   const [pgnC, radarC, inmC, liveC, mxC] = C;
   await db.insert(s.contacts).values([
@@ -45,19 +62,19 @@ async function main() {
   ]);
 
   const K = await db.insert(s.contracts).values([
-    { clientId: pgnC.id, code: 'PGN-2026-118', name: 'Analítica de datos para la gestión disciplinaria', type: 'SERVICES', currency: 'COP', amount: '60000000', startDate: '2026-06-01', endDate: '2027-03-31', supervisor: 'Supervisión PGN' },
-    { clientId: radarC.id, code: 'RAD-2026-07', name: 'Monitoreo y tablero electoral', type: 'CONSULTING', currency: 'COP', amount: '40000000', startDate: '2026-07-15', endDate: '2027-02-28' },
-    { clientId: inmC.id, code: 'INM-2026-03', name: 'Plataforma de seguimiento de trámites', type: 'SERVICES', currency: 'COP', amount: '30000000', startDate: '2026-08-01', endDate: '2027-01-31' },
-    { clientId: liveC.id, code: 'LIV-2026-11', name: 'Estudio de audiencias y licencia de datos', type: 'LICENSE', currency: 'COP', amount: '20000000', startDate: '2026-09-01', endDate: '2027-02-28' },
-    { clientId: mxC.id, code: 'MX-2026-02', name: 'Consultoría regional México', type: 'CONSULTING', currency: 'USD', amount: '20000', startDate: '2026-08-15', endDate: '2027-04-30' },
+    { companyId: lupa, clientId: pgnC.id, code: 'PGN-2026-118', name: 'Analítica de datos para la gestión disciplinaria', type: 'SERVICES', currency: 'COP', amount: '60000000', startDate: '2026-06-01', endDate: '2027-03-31', supervisor: 'Supervisión PGN' },
+    { companyId: lupa, clientId: radarC.id, code: 'RAD-2026-07', name: 'Monitoreo y tablero electoral', type: 'CONSULTING', currency: 'COP', amount: '40000000', startDate: '2026-07-15', endDate: '2027-02-28' },
+    { companyId: lupa, clientId: inmC.id, code: 'INM-2026-03', name: 'Plataforma de seguimiento de trámites', type: 'SERVICES', currency: 'COP', amount: '30000000', startDate: '2026-08-01', endDate: '2027-01-31' },
+    { companyId: lupa, clientId: liveC.id, code: 'LIV-2026-11', name: 'Estudio de audiencias y licencia de datos', type: 'LICENSE', currency: 'COP', amount: '20000000', startDate: '2026-09-01', endDate: '2027-02-28' },
+    { companyId: lupa, clientId: mxC.id, code: 'MX-2026-02', name: 'Consultoría regional México', type: 'CONSULTING', currency: 'USD', amount: '20000', startDate: '2026-08-15', endDate: '2027-04-30' },
   ]).returning();
 
   const P = await db.insert(s.projects).values([
-    { clientId: pgnC.id, contractId: K[0].id, code: 'PGN', name: 'PGN · Analítica disciplinaria', currency: 'COP', amount: '60000000', costBudget: '24000000', leadId: dir.id, startDate: '2026-06-01', endDate: '2027-03-31', progress: 64, risk: 'LOW', status: 'ACTIVE', description: 'Modelo analítico y tableros para la gestión disciplinaria.' },
-    { clientId: radarC.id, contractId: K[1].id, code: 'RAD', name: 'Radar Político', currency: 'COP', amount: '40000000', costBudget: '18000000', leadId: dir.id, startDate: '2026-07-15', endDate: '2027-02-28', progress: 48, risk: 'MEDIUM', status: 'ACTIVE' },
-    { clientId: inmC.id, contractId: K[2].id, code: 'INM', name: 'Inmigración', currency: 'COP', amount: '30000000', costBudget: '12000000', leadId: col.id, startDate: '2026-08-01', endDate: '2027-01-31', progress: 55, risk: 'HIGH', status: 'ACTIVE' },
-    { clientId: liveC.id, contractId: K[3].id, code: 'LIV', name: 'Live Insight', currency: 'COP', amount: '20000000', costBudget: '8000000', leadId: dir.id, startDate: '2026-09-01', endDate: '2027-02-28', progress: 35, risk: 'LOW', status: 'ACTIVE' },
-    { clientId: mxC.id, contractId: K[4].id, code: 'MX', name: 'México', currency: 'USD', amount: '20000', costBudget: '8000', leadId: dir.id, startDate: '2026-08-15', endDate: '2027-04-30', progress: 50, risk: 'LOW', status: 'ACTIVE' },
+    { companyId: lupa, clientId: pgnC.id, contractId: K[0].id, code: 'PGN', name: 'PGN · Analítica disciplinaria', currency: 'COP', amount: '60000000', costBudget: '24000000', leadId: dir.id, startDate: '2026-06-01', endDate: '2027-03-31', progress: 64, risk: 'LOW', status: 'ACTIVE', description: 'Modelo analítico y tableros para la gestión disciplinaria.' },
+    { companyId: lupa, clientId: radarC.id, contractId: K[1].id, code: 'RAD', name: 'Radar Político', currency: 'COP', amount: '40000000', costBudget: '18000000', leadId: dir.id, startDate: '2026-07-15', endDate: '2027-02-28', progress: 48, risk: 'MEDIUM', status: 'ACTIVE' },
+    { companyId: lupa, clientId: inmC.id, contractId: K[2].id, code: 'INM', name: 'Inmigración', currency: 'COP', amount: '30000000', costBudget: '12000000', leadId: col.id, startDate: '2026-08-01', endDate: '2027-01-31', progress: 55, risk: 'HIGH', status: 'ACTIVE' },
+    { companyId: lupa, clientId: liveC.id, contractId: K[3].id, code: 'LIV', name: 'Live Insight', currency: 'COP', amount: '20000000', costBudget: '8000000', leadId: dir.id, startDate: '2026-09-01', endDate: '2027-02-28', progress: 35, risk: 'LOW', status: 'ACTIVE' },
+    { companyId: lupa, clientId: mxC.id, contractId: K[4].id, code: 'MX', name: 'México', currency: 'USD', amount: '20000', costBudget: '8000', leadId: dir.id, startDate: '2026-08-15', endDate: '2027-04-30', progress: 50, risk: 'LOW', status: 'ACTIVE' },
   ]).returning();
   const [pgn, rad, inm, liv, mx] = P;
   await db.insert(s.projectMembers).values([{ projectId: pgn.id, userId: col.id }, { projectId: inm.id, userId: col.id }, { projectId: pgn.id, userId: fin.id }]);
@@ -159,8 +176,8 @@ async function main() {
     { projectId: liv.id, kind: 'BILL_SUPPORT', name: 'Planilla PILA de diciembre', required: true, dueDate: '2026-12-18' },
   ]);
 
-  await db.insert(s.auditLog).values({ userId: dir.id, action: 'seed', entity: 'system', summary: 'Datos de ejemplo cargados' });
-  console.log('Seed done: 5 projects, 3 users. Sign-in email and password are in apps/api/.env (SEED_ADMIN_*).');
+  await db.insert(s.auditLog).values({ userId: dir.id, companyId: null, action: 'seed', entity: 'system', summary: 'Datos de ejemplo cargados' });
+  console.log('Seed done: 5 companies, 5 projects, 7 users. Sign-in email and password are in apps/api/.env (SEED_ADMIN_*).');
   process.exit(0);
 }
 

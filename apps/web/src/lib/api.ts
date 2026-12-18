@@ -12,6 +12,17 @@ export class ApiError extends Error {
 
 type Body = Record<string, unknown> | FormData | undefined;
 
+/** The company selected in the top bar ('' = all companies). Sent on every request; the API checks it. */
+let company = '';
+export const setApiCompany = (id: string) => { company = id; };
+export const apiCompany = () => company;
+
+/** Links the browser opens itself (PDFs, CSV exports, files) carry the company as ?company=. */
+export function withCompany(url: string) {
+  if (!company) return url;
+  return url + (url.includes('?') ? '&' : '?') + 'company=' + encodeURIComponent(company);
+}
+
 export async function api<T = unknown>(path: string, opts: { method?: string; body?: Body; signal?: AbortSignal } = {}): Promise<T> {
   let res: Response;
   const isForm = typeof FormData !== 'undefined' && opts.body instanceof FormData;
@@ -19,7 +30,7 @@ export async function api<T = unknown>(path: string, opts: { method?: string; bo
     res = await fetch('/api' + path, {
       method: opts.method ?? (opts.body ? 'POST' : 'GET'),
       credentials: 'same-origin',
-      headers: opts.body && !isForm ? { 'Content-Type': 'application/json' } : undefined,
+      headers: { ...(opts.body && !isForm ? { 'Content-Type': 'application/json' } : {}), ...(company ? { 'X-Company': company } : {}) },
       body: opts.body ? (isForm ? (opts.body as FormData) : JSON.stringify(opts.body)) : undefined,
       signal: opts.signal,
     });

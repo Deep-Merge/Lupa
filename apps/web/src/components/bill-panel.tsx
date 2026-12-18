@@ -5,7 +5,7 @@ import { motion } from 'motion/react';
 import { useTranslations } from 'next-intl';
 import { Check, FileText } from 'lucide-react';
 import type { Currency } from '@lupa/core';
-import { api } from '@/lib/api';
+import { api, withCompany } from '@/lib/api';
 import { useForm } from '@/lib/form';
 import { todayBogota, useFmt, useToast, useErrorText } from '@/lib/providers';
 import type { BillRow, BillStatus } from '@/lib/types';
@@ -95,8 +95,8 @@ export function BillPanel({ bill, currency, canEdit, onDone }: { bill: BillRow; 
       )}
 
       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
-        <a className="btn btn-ghost btn-sm" href={`/api/bills/${bill.id}/pdf?lang=es`} target="_blank" rel="noreferrer"><FileText size={14} />{t('pdfEs')}</a>
-        <a className="btn btn-ghost btn-sm" href={`/api/bills/${bill.id}/pdf?lang=en`} target="_blank" rel="noreferrer"><FileText size={14} />{t('pdfEn')}</a>
+        <a className="btn btn-ghost btn-sm" href={withCompany(`/api/bills/${bill.id}/pdf?lang=es`)} target="_blank" rel="noreferrer"><FileText size={14} />{t('pdfEs')}</a>
+        <a className="btn btn-ghost btn-sm" href={withCompany(`/api/bills/${bill.id}/pdf?lang=en`)} target="_blank" rel="noreferrer"><FileText size={14} />{t('pdfEn')}</a>
         {canEdit && FLOW[bill.status].length > 0 && <span style={{ flex: 1 }} />}
         {canEdit && FLOW[bill.status].map((s) => (
           <button key={s} className={`btn btn-sm ${s === 'CANCELLED' ? 'btn-quiet' : s === 'OBSERVED' ? 'btn-ghost' : 'btn-primary'}`} disabled={busy} onClick={() => move(s)}>{label(s)}</button>

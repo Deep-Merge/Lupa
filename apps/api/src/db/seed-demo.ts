@@ -109,12 +109,17 @@ async function main() {
   const stamp = (d: string) => new Date(`${d}T${String(int(13, 22)).padStart(2, '0')}:${String(int(0, 59)).padStart(2, '0')}:00Z`);
   let nClients = 0, nContracts = 0, nProjects = 0, nIns = 0, nPay = 0, nBills = 0, nExp = 0;
 
+  // Demo clients are spread over the group's companies, so "all companies" has something to consolidate.
+  const cos = await db.select({ id: s.companies.id }).from(s.companies).orderBy(s.companies.name);
+  if (!cos.length) throw new Error('Run the base seed first: it creates the companies.');
+  let ci = 0;
   for (const c of CLIENTS) {
     if (existing.has(c.name.toLowerCase())) continue;
     nClients++;
-    const [client] = await db.insert(s.clients).values({ name: c.name, sector: c.sector, city: c.city, taxId: c.usd ? null : `9${int(10, 99)}.${int(100, 999)}.${int(100, 999)}-${int(0, 9)}` }).returning();
+    const companyId = cos[ci++ % cos.length].id;
+    const [client] = await db.insert(s.clients).values({ companyId, name: c.name, sector: c.sector, city: c.city, taxId: c.usd ? null : `9${int(10, 99)}.${int(100, 999)}.${int(100, 999)}-${int(0, 9)}` }).returning();
     await db.insert(s.contacts).values({ clientId: client.id, name: c.contact[0], position: c.contact[1], email: `${c.contact[0].split(' ').at(-1)!.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')}@${c.abbr.toLowerCase()}.test`, phone: c.usd ? `+1 305 555 0${int(100, 199)}` : `+57 3${int(10, 22)} ${int(100, 999)} ${int(1000, 9999)}`, isPrimary: true });
-    audit.push({ userId: dir.id, action: 'create', entity: 'client', entityId: client.id, summary: client.name, at: stamp(addDays(TODAY, -int(40, 400))) });
+    audit.push({ userId: dir.id, companyId, action: 'create', entity: 'client', entityId: client.id, summary: client.name, at: stamp(addDays(TODAY, -int(40, 400))) });
 
     const currency = c.usd ? 'USD' : 'COP';
     const nK = 1;
@@ -128,11 +133,11 @@ async function main() {
       const amount = c.usd ? round(int(8, 60) * 1000, 500) : round(int(15, 180) * 1_000_000, 500_000);
       const code = `${c.abbr}-${start.slice(0, 4)}-${String(k).padStart(2, '0')}`;
       const [contract] = await db.insert(s.contracts).values({
-        clientId: client.id, code, name: svc.name, type: svc.type, currency, amount: String(amount), startDate: start, endDate: end, status: life,
+        companyId, clientId: client.id, code, name: svc.name, type: svc.type, currency, amount: String(amount), startDate: start, endDate: end, status: life,
         supervisor: chance(0.6) ? c.contact[0] : null,
       }).returning();
       nContracts++;
-      audit.push({ userId: fin.id, action: 'create', entity: 'contract', entityId: contract.id, summary: `${code} · ${svc.name}`, at: stamp(addDays(start, -int(3, 20))) });
+      audit.push({ userId: fin.id, companyId, action: 'create', entity: 'contract', entityId: contract.id, summary: `${code} · ${svc.name}`, at: stamp(addDays(start, -int(3, 20))) });
 
       // One project per contract; some contracts are split into two phases.
       const split = false;
@@ -147,7 +152,7 @@ async function main() {
         const progress = status === 'CLOSED' ? 100 : status === 'PLANNING' ? 0 : Math.min(98, Math.max(5, Math.round(elapsed * 100 + int(-18, 10))));
         const pCode = `${c.abbr}${nK > 1 || split ? `-${k}${split ? String.fromCharCode(65 + ph) : ''}` : ''}`;
         const [project] = await db.insert(s.projects).values({
-          clientId: client.id, contractId: contract.id, code: pCode, name: split ? `${svc.name} · Fase ${ph + 1}` : svc.name,
+          companyId, clientId: client.id, contractId: contract.id, code: pCode, name: split ? `${svc.name} · Fase ${ph + 1}` : svc.name,
           description: `${svc.name} para ${c.name}.`, currency, amount: String(pAmount), costBudget: String(c.usd ? round(pAmount * 0.42, 500) : round(pAmount * 0.42, 500_000)),
           leadId: pick(leads).id, startDate: pStart, endDate: pEnd, progress, risk: 'LOW', status,
         }).returning();

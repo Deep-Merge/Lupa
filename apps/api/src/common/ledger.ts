@@ -3,10 +3,10 @@ import { InjectDrizzle } from '@nestjs/drizzle';
 import { and, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { z } from 'zod';
 import {
-  balance, credits, instalmentState, seesMoney, type Currency, type Day, type Ledger,
+  balance, credits, inCompany, instalmentState, projectReach, seesMoney, type CompanyScope, type Currency, type Day, type Ledger,
 } from '@lupa/core';
 import { expenses, instalments, payments, projectMembers, projects } from '../db/schema.js';
-import type { AuthUser, Db } from './common.js';
+import { type AuthUser, type Db, inScope, notFound } from './common.js';
 
 /* Shared request shapes */
 export const Money = z.string().trim().regex(/^\d{1,16}(\.\d{1,2})?$/, 'money');
@@ -19,6 +19,8 @@ export interface Scope {
   currency?: Currency;
   clientId?: string;
   projectIds?: string[];
+  /** Company scope of the request (null = all companies). */
+  companies?: CompanyScope;
 }
 
 /** Loads the rows the money rules need, as plain values the core understands. */
@@ -26,12 +28,25 @@ export interface Scope {
 export class LedgerService {
   constructor(@InjectDrizzle() private readonly db: Db) {}
 
-  /** Project ids the user may see: everything, or only the projects a collaborator belongs to. */
+  /** Project ids the user may see: everything, or only the projects a lead or collaborator is assigned to. */
   async visibleProjectIds(user: AuthUser): Promise<string[] | null> {
-    if (seesMoney(user.role)) return null;
+    if (projectReach(user.role) === 'all') return null;
     const rows = await this.db.select({ id: projectMembers.projectId }).from(projectMembers).where(eq(projectMembers.userId, user.id));
     const lead = await this.db.select({ id: projects.id }).from(projects).where(eq(projects.leadId, user.id));
     return [...new Set([...rows, ...lead].map((r) => r.id))];
+  }
+
+  /**
+   * The project, if this user may reach it in this company scope; otherwise 404, so other companies' ids reveal nothing.
+   * Everything below a project (instalments, bills, payments, costs, documents) is guarded through this.
+   */
+  async project(user: AuthUser, scope: CompanyScope, projectId: string | null | undefined) {
+    if (!projectId) throw notFound();
+    const [p] = await this.db.select().from(projects).where(eq(projects.id, projectId));
+    if (!p || !inCompany(scope, p.companyId)) throw notFound();
+    const visible = await this.visibleProjectIds(user);
+    if (visible && !visible.includes(p.id)) throw notFound();
+    return p;
   }
 
   async load(scope: Scope = {}) {
@@ -39,6 +54,8 @@ export class LedgerService {
     if (scope.currency) conds.push(eq(projects.currency, scope.currency));
     if (scope.clientId) conds.push(eq(projects.clientId, scope.clientId));
     if (scope.projectIds) conds.push(scope.projectIds.length ? inArray(projects.id, scope.projectIds) : sql`false`);
+    const company = inScope(projects.companyId, scope.companies ?? null);
+    if (company) conds.push(company);
     const projectRows = await this.db.select().from(projects).where(conds.length ? and(...conds) : undefined);
     const ids = projectRows.map((p) => p.id);
     if (!ids.length) return { projects: projectRows, instalments: [] as (typeof instalments.$inferSelect)[], payments: [] as (typeof payments.$inferSelect)[], expenses: [] as (typeof expenses.$inferSelect)[], projectRows };

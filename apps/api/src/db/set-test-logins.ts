@@ -13,7 +13,7 @@ const hash = await new PasswordHasher().hash(pass);
 const [dir] = await db.select().from(s.users).where(eq(s.users.role, 'DIRECTOR')).limit(1);
 await db.update(s.users).set({ email }).where(eq(s.users.id, dir.id));
 const updated = await db.update(s.users).set({ passwordHash: hash })
-  .where(inArray(s.users.email, [email, 'finanzas@lupa.test', 'equipo@lupa.test'])).returning({ email: s.users.email });
+  .where(inArray(s.users.email, [email, 'finanzas@lupa.test', 'equipo@lupa.test', 'lider@lupa.test', 'comercial@lupa.test', 'auditoria@lupa.test', 'nexo@lupa.test'])).returning({ email: s.users.email });
 await db.delete(s.sessions);
 console.log('Updated:', updated.map((u) => u.email).join(', '), '· all sessions signed out');
 await pool.end();

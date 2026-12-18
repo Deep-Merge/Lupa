@@ -12,7 +12,8 @@ import { createReadStream } from 'node:fs';
 import { mkdir, writeFile } from 'node:fs/promises';
 import path from 'node:path';
 import { documentVersions, documents } from '../db/schema.js';
-import { Area, AuditService, type AuthUser, type Db, fail, notFound } from '../common/common.js';
+import type { CompanyScope } from '@lupa/core';
+import { Area, AuditService, InScope, type AuthUser, type Db, fail, notFound } from '../common/common.js';
 import { DayStr, LedgerService } from '../common/ledger.js';
 
 const ALLOWED = new Set([
@@ -46,50 +47,50 @@ export class DocumentsController {
     this.dir = path.resolve(process.cwd(), config.get<string>('UPLOAD_DIR') ?? '../../.data/uploads');
   }
 
-  private async assertProject(u: AuthUser, projectId: string) {
-    const visible = await this.ledger.visibleProjectIds(u);
-    if (visible && !visible.includes(projectId)) throw notFound();
+  /** The project must be reachable for this user in this company scope; returns its company for the audit. */
+  private async assertProject(u: AuthUser, scope: CompanyScope, projectId: string) {
+    return (await this.ledger.project(u, scope, projectId)).companyId;
   }
 
   /** A document slot: an expected file (marked missing until uploaded) or one being uploaded now. */
   @Post()
-  async create(@CurrentUser() u: AuthUser, @Body({ schema: DocIn }) b: z.infer<typeof DocIn>) {
-    await this.assertProject(u, b.projectId);
+  async create(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Body({ schema: DocIn }) b: z.infer<typeof DocIn>) {
+    const companyId = await this.assertProject(u, scope, b.projectId);
     const [d] = await this.db.insert(documents).values(b).returning();
-    await this.audit.log(u, 'create', 'document', d.id, d.name);
+    await this.audit.log(u, 'create', 'document', d.id, d.name, undefined, { companyId });
     return d;
   }
 
   @Patch(':id')
-  async edit(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body({ schema: DocIn.omit({ projectId: true }).partial() }) b: Partial<z.infer<typeof DocIn>>) {
+  async edit(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: DocIn.omit({ projectId: true }).partial() }) b: Partial<z.infer<typeof DocIn>>) {
     const [cur] = await this.db.select().from(documents).where(eq(documents.id, id));
     if (!cur) throw notFound();
-    await this.assertProject(u, cur.projectId);
+    const companyId = await this.assertProject(u, scope, cur.projectId);
     const [d] = await this.db.update(documents).set(b).where(eq(documents.id, id)).returning();
-    await this.audit.log(u, 'update', 'document', id, d.name, b);
+    await this.audit.log(u, 'update', 'document', id, d.name, b, { companyId });
     return d;
   }
 
   @Delete(':id')
   @HttpCode(204)
-  async remove(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+  async remove(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string) {
     const [cur] = await this.db.select().from(documents).where(eq(documents.id, id));
     if (!cur) throw notFound();
-    await this.assertProject(u, cur.projectId);
+    const companyId = await this.assertProject(u, scope, cur.projectId);
     if (cur.currentVersion > 0) fail('documentHasFiles');
     await this.db.delete(documents).where(eq(documents.id, id));
-    await this.audit.log(u, 'delete', 'document', id, cur.name);
+    await this.audit.log(u, 'delete', 'document', id, cur.name, undefined, { companyId });
   }
 
   /** Uploads a new version. Earlier versions stay available. */
   @Post(':id/versions')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX } }))
-  async upload(@CurrentUser() u: AuthUser, @Param('id') id: string, @UploadedFile() file?: UploadedFileLike) {
+  async upload(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @UploadedFile() file?: UploadedFileLike) {
     if (!file) fail('fileRequired');
     if (!ALLOWED.has(file!.mimetype)) fail('fileType');
     const [d] = await this.db.select().from(documents).where(eq(documents.id, id));
     if (!d) throw notFound();
-    await this.assertProject(u, d.projectId);
+    const companyId = await this.assertProject(u, scope, d.projectId);
     const key = `${d.projectId}/${randomUUID()}`;
     const full = path.join(this.dir, key);
     await mkdir(path.dirname(full), { recursive: true });
@@ -102,20 +103,20 @@ export class DocumentsController {
       await tx.update(documents).set({ currentVersion: version }).where(eq(documents.id, id));
       return v;
     });
-    await this.audit.log(u, 'upload', 'document', id, `${d.name} v${version}`);
+    await this.audit.log(u, 'upload', 'document', id, `${d.name} v${version}`, undefined, { companyId });
     return out;
   }
 
   @Get(':id/versions/:version')
   async download(
-    @CurrentUser() u: AuthUser,
+    @CurrentUser() u: AuthUser, @InScope() scope: CompanyScope,
     @Param('id') id: string,
     @Param('version') version: string,
     @Res({ passthrough: true }) res: { setHeader(k: string, v: string): void },
   ) {
     const [d] = await this.db.select().from(documents).where(eq(documents.id, id));
     if (!d) throw notFound();
-    await this.assertProject(u, d.projectId);
+    await this.assertProject(u, scope, d.projectId);
     const [v] = await this.db.select().from(documentVersions).where(and(eq(documentVersions.documentId, id), eq(documentVersions.version, Number(version))));
     if (!v) throw notFound();
     res.setHeader('Content-Type', v.mime);

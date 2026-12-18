@@ -9,7 +9,7 @@ const id = () => uuid('id').primaryKey().defaultRandom();
 const created = () => timestamp('created_at', { withTimezone: true }).notNull().defaultNow();
 const day = (name: string) => date(name, { mode: 'string' });
 
-export const role = pgEnum('role', ['DIRECTOR', 'FINANCE', 'COLLABORATOR']);
+export const role = pgEnum('role', ['DIRECTOR', 'FINANCE', 'COLLABORATOR', 'PROJECT_LEAD', 'SALES', 'AUDITOR']);
 export const userStatus = pgEnum('user_status', ['INVITED', 'ACTIVE', 'SUSPENDED']);
 export const locale = pgEnum('locale', ['es', 'en']);
 export const currency = pgEnum('currency', ['COP', 'USD']);
@@ -34,6 +34,8 @@ export const users = pgTable('users', {
   name: text('name').notNull(),
   passwordHash: text('password_hash'),
   role: role('role').notNull().default('COLLABORATOR'),
+  /** null = the whole group; otherwise the only company this user can reach. */
+  companyId: uuid('company_id').references(() => companies.id),
   status: userStatus('status').notNull().default('INVITED'),
   locale: locale('locale').notNull().default('es'),
   createdAt: created(),
@@ -79,6 +81,31 @@ export const emailTokens = pgTable('auth_email_tokens', {
 
 /* ---------- Organisation ---------- */
 
+/** An issuing company ("razón social") of the group. Every business record belongs to one. */
+export const companies = pgTable('companies', {
+  id: id(),
+  name: text('name').notNull(),
+  shortName: text('short_name').notNull(),
+  taxId: text('tax_id').notNull(),
+  city: text('city'),
+  country: text('country').notNull().default('Colombia'),
+  address: text('address'),
+  email: text('email'),
+  phone: text('phone'),
+  baseCurrency: currency('base_currency').notNull().default('COP'),
+  timezone: text('timezone').notNull().default('America/Bogota'),
+  billPrefix: text('bill_prefix').notNull(),
+  paymentTermDays: integer('payment_term_days').notNull().default(30),
+  taxInfo: text('tax_info'),
+  bankInfo: text('bank_info'),
+  active: boolean('active').notNull().default(true),
+  createdAt: created(),
+}, (t) => [
+  uniqueIndex('companies_tax_id_uq').on(sql`regexp_replace(${t.taxId}, '[^0-9]', '', 'g')`),
+  uniqueIndex('companies_prefix_uq').on(sql`upper(${t.billPrefix})`),
+]);
+
+/** Group preferences (one row). Company data lives in companies. */
 export const settings = pgTable('settings', {
   id: integer('id').primaryKey().default(1),
   orgName: text('org_name').notNull().default('Lupa'),
@@ -96,6 +123,7 @@ export const settings = pgTable('settings', {
 
 export const clients = pgTable('clients', {
   id: id(),
+  companyId: uuid('company_id').notNull().references(() => companies.id),
   name: text('name').notNull(),
   taxId: text('tax_id'),
   sector: text('sector'),
@@ -103,7 +131,7 @@ export const clients = pgTable('clients', {
   address: text('address'),
   notes: text('notes'),
   createdAt: created(),
-}, (t) => [uniqueIndex('clients_name_uq').on(sql`lower(${t.name})`)]);
+}, (t) => [uniqueIndex('clients_name_uq').on(t.companyId, sql`lower(${t.name})`), index('clients_company_idx').on(t.companyId)]);
 
 export const contacts = pgTable('contacts', {
   id: id(),
@@ -117,6 +145,7 @@ export const contacts = pgTable('contacts', {
 
 export const contracts = pgTable('contracts', {
   id: id(),
+  companyId: uuid('company_id').notNull().references(() => companies.id),
   clientId: uuid('client_id').notNull().references(() => clients.id),
   code: text('code').notNull(),
   name: text('name').notNull(),
@@ -129,12 +158,13 @@ export const contracts = pgTable('contracts', {
   supervisor: text('supervisor'),
   notes: text('notes'),
   createdAt: created(),
-}, (t) => [uniqueIndex('contracts_code_uq').on(t.code)]);
+}, (t) => [uniqueIndex('contracts_code_uq').on(t.companyId, sql`lower(${t.code})`), index('contracts_company_idx').on(t.companyId)]);
 
 /* ---------- Projects ---------- */
 
 export const projects = pgTable('projects', {
   id: id(),
+  companyId: uuid('company_id').notNull().references(() => companies.id),
   clientId: uuid('client_id').notNull().references(() => clients.id),
   contractId: uuid('contract_id').references(() => contracts.id),
   code: text('code').notNull(),
@@ -150,7 +180,7 @@ export const projects = pgTable('projects', {
   risk: risk('risk').notNull().default('LOW'),
   status: projectStatus('status').notNull().default('ACTIVE'),
   createdAt: created(),
-}, (t) => [uniqueIndex('projects_code_uq').on(t.code)]);
+}, (t) => [uniqueIndex('projects_code_uq').on(t.companyId, sql`lower(${t.code})`), index('projects_company_idx').on(t.companyId)]);
 
 export const projectMembers = pgTable('project_members', {
   projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
@@ -160,6 +190,8 @@ export const projectMembers = pgTable('project_members', {
 /** People the projects pay (not necessarily app users). */
 export const teamMembers = pgTable('team_members', {
   id: id(),
+  /** null = shared by the whole group. */
+  companyId: uuid('company_id').references(() => companies.id),
   name: text('name').notNull(),
   specialty: text('specialty'),
   email: text('email'),
@@ -271,9 +303,11 @@ export const auditLog = pgTable('audit_log', {
   id: serial('id').primaryKey(),
   at: created(),
   userId: uuid('user_id').references(() => users.id, { onDelete: 'set null' }),
+  /** null = a group-level action (companies, users, preferences). */
+  companyId: uuid('company_id').references(() => companies.id, { onDelete: 'set null' }),
   action: text('action').notNull(),
   entity: text('entity').notNull(),
   entityId: text('entity_id'),
   summary: text('summary'),
   changes: jsonb('changes'),
-}, (t) => [index('audit_at_idx').on(t.at)]);
+}, (t) => [index('audit_at_idx').on(t.at), index('audit_company_idx').on(t.companyId, t.id)]);

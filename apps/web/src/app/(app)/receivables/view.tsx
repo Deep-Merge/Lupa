@@ -7,11 +7,12 @@ import useSWR from 'swr';
 import { useTranslations } from 'next-intl';
 import { Download } from 'lucide-react';
 import { AGING_BUCKETS } from '@lupa/core';
-import { qs } from '@/lib/api';
+import { qs, withCompany } from '@/lib/api';
 import { useFmt, usePrefs } from '@/lib/providers';
 import type { ReceivablesData } from '@/lib/types';
 import { AgingBars } from '@/components/charts';
 import { BillBadge, Counter, DataTable, ErrorState, Item, LoadingCards, PageHeader, Stagger, StateBadge } from '@/components/ui';
+import { CompanyTag } from '@/components/company';
 
 export default function Receivables() {
   const t = useTranslations('receivables');
@@ -30,7 +31,7 @@ export default function Receivables() {
   return (
     <>
       <PageHeader title={t('title')} sub={t('subtitle')} actions={(
-        <a className="btn btn-ghost" href={`/api/export/receivables${qs({ lang: p.locale, currency: c })}`}><Download size={16} />{tc('export')}</a>
+        <a className="btn btn-ghost" href={withCompany(`/api/export/receivables${qs({ lang: p.locale, currency: c })}`)}><Download size={16} />{tc('export')}</a>
       )} />
       {error ? <ErrorState onRetry={() => mutate()} /> : !data ? <LoadingCards n={4} /> : (
         <Stagger style={{ display: 'grid', gap: 18 }}>
@@ -59,7 +60,7 @@ export default function Receivables() {
             <DataTable rows={rows} onRow={(r) => router.push(`/projects/${r.projectId}?tab=billing`)} empty={t('noRows')} search={(r) => `${r.projectName} ${r.clientName} ${r.name} ${r.billNumber ?? ''} ${r.filingNumber ?? ''}`} initialSort={{ key: 'late', dir: -1 }}
               toolbar={<label className="switch-row"><input type="checkbox" checked={overdueOnly} onChange={(e) => setOverdueOnly(e.target.checked)} />{t('overdueOnly')}</label>}
               cols={[
-                { key: 'proj', label: tc('project'), sort: (r) => r.projectName, render: (r) => <div><div style={{ fontWeight: 600 }}>{r.projectName}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{r.clientName} · {r.name}</div></div> },
+                { key: 'proj', label: tc('project'), sort: (r) => r.projectName, render: (r) => <div><div style={{ fontWeight: 600 }}>{r.projectName}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}><CompanyTag id={r.companyId} />{r.clientName} · {r.name}</div></div> },
                 { key: 'bill', label: t('bill'), render: (r) => r.billNumber ? <div style={{ display: 'grid', gap: 4, justifyItems: 'start' }}><span className="num">{r.billNumber}</span>{r.billStatus && <BillBadge status={r.billStatus} />}</div> : '—' },
                 { key: 'due', label: tpj('dueDate'), sort: (r) => r.dueDate, render: (r) => <span className="num">{fmt.date(r.dueDate)}</span> },
                 { key: 'late', label: t('daysLate'), align: 'r', sort: (r) => r.daysLate, render: (r) => <span className="num" style={{ fontWeight: 600, color: r.daysLate > 0 ? 'var(--berry)' : 'var(--muted)' }}>{r.daysLate > 0 ? r.daysLate : '—'}</span> },

@@ -1,54 +1,186 @@
 'use client';
 
-import { useEffect } from 'react';
+import { useEffect, useState } from 'react';
+import { useRouter, useSearchParams } from 'next/navigation';
 import useSWR from 'swr';
 import { useTranslations } from 'next-intl';
-import type { Currency } from '@lupa/core';
+import { Building2, FileSignature, FolderKanban, Pencil, Plus, Users } from 'lucide-react';
+import { checkTaxId, type Currency } from '@lupa/core';
 import { api } from '@/lib/api';
 import { useForm } from '@/lib/form';
-import { ErrorState, Field, FormError, Grid, LoadingCards, PageHeader } from '@/components/ui';
+import { useErrorText, useToast } from '@/lib/providers';
+import type { Company } from '@/lib/types';
+import { useMe } from '@/components/shell';
+import { useCompanies } from '@/components/company';
+import { Badge, DataTable, Drawer, ErrorState, Field, FormError, Grid, KpiCard, LoadingCards, PageHeader, Tabs } from '@/components/ui';
 import { Select } from '@/components/select';
 
-interface Settings { orgName: string; taxId: string | null; address: string | null; city: string | null; email: string | null; phone: string | null; baseCurrency: Currency; timezone: string; billPrefix: string }
+type Tab = 'companies' | 'group';
 
 export default function SettingsPage() {
   const t = useTranslations('settings');
-  const tc = useTranslations('common');
-  const tcur = useTranslations('enums.currency');
-  const { data, error, mutate } = useSWR<Settings>('/settings');
-  const f = useForm({ orgName: '', taxId: '', address: '', city: '', email: '', phone: '', baseCurrency: 'COP' as Currency, timezone: 'America/Bogota', billPrefix: 'CC' });
-  useEffect(() => {
-    if (data) f.setValues({ orgName: data.orgName ?? '', taxId: data.taxId ?? '', address: data.address ?? '', city: data.city ?? '', email: data.email ?? '', phone: data.phone ?? '', baseCurrency: data.baseCurrency, timezone: data.timezone, billPrefix: data.billPrefix });
-  }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
-  const v = f.values;
+  const router = useRouter();
+  const params = useSearchParams();
+  const tab: Tab = params.get('tab') === 'group' ? 'group' : 'companies';
+  const setTab = (v: Tab) => router.replace(v === 'companies' ? '/settings' : '/settings?tab=group', { scroll: false });
   return (
     <>
       <PageHeader title={t('title')} sub={t('subtitle')} />
-      {error ? <ErrorState onRetry={() => mutate()} /> : !data ? <LoadingCards n={2} /> : (
-        <form className="card card-pad" style={{ display: 'grid', gap: 20, maxWidth: 820 }} onSubmit={async (e) => {
-          e.preventDefault();
-          const ok = await f.submit(() => api('/settings', { method: 'PUT', body: { ...v, taxId: v.taxId || null, address: v.address || null, city: v.city || null, email: v.email || null, phone: v.phone || null } }), tc('saved'));
-          if (ok) mutate();
-        }}>
-          <Field label={t('orgName')} error={f.errors.orgName}><input className="input" required value={v.orgName} onChange={(e) => f.set('orgName', e.target.value)} /></Field>
-          <Grid>
-            <Field label={t('taxId')}><input className="input num" value={v.taxId} onChange={(e) => f.set('taxId', e.target.value)} /></Field>
-            <Field label={t('city')}><input className="input" value={v.city} onChange={(e) => f.set('city', e.target.value)} /></Field>
-          </Grid>
-          <Field label={t('address')}><input className="input" value={v.address} onChange={(e) => f.set('address', e.target.value)} /></Field>
-          <Grid>
-            <Field label={t('email')} error={f.errors.email}><input className="input" type="email" value={v.email} onChange={(e) => f.set('email', e.target.value)} /></Field>
-            <Field label={t('phone')}><input className="input" type="tel" value={v.phone} onChange={(e) => f.set('phone', e.target.value)} /></Field>
-          </Grid>
-          <Grid cols={3}>
-            <Field label={t('baseCurrency')}><Select value={v.baseCurrency} onChange={(e) => f.set('baseCurrency', e.target.value as Currency)}>{(['COP', 'USD'] as const).map((c) => <option key={c} value={c}>{tcur(c)}</option>)}</Select></Field>
-            <Field label={t('timezone')}><Select value={v.timezone} onChange={(e) => f.set('timezone', e.target.value)}>{['America/Bogota', 'America/Mexico_City', 'America/New_York'].map((z) => <option key={z}>{z}</option>)}</Select></Field>
-            <Field label={t('billPrefix')} error={f.errors.billPrefix}><input className="input num" required maxLength={8} value={v.billPrefix} onChange={(e) => f.set('billPrefix', e.target.value.toUpperCase())} /></Field>
-          </Grid>
-          <FormError text={f.formError} />
-          <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button className="btn btn-primary" disabled={f.busy}>{f.busy ? tc('saving') : tc('save')}</button></div>
-        </form>
-      )}
+      <div style={{ marginBottom: 18 }}>
+        <Tabs value={tab} onChange={setTab} tabs={[{ value: 'companies', label: t('companies') }, { value: 'group', label: t('group') }]} />
+      </div>
+      {tab === 'companies' ? <CompaniesTab /> : <GroupTab />}
     </>
+  );
+}
+
+/* ───────── Mis empresas ───────── */
+
+function CompaniesTab() {
+  const t = useTranslations('companies');
+  const tc = useTranslations('common');
+  const me = useMe();
+  const toast = useToast();
+  const errText = useErrorText();
+  const { data, error, mutate } = useCompanies();
+  const [editing, setEditing] = useState<Company | 'new' | null>(null);
+  const groupWide = !!me && !me.user.companyId;
+  if (error) return <ErrorState onRetry={() => mutate()} />;
+  if (!data) return <LoadingCards n={4} />;
+  const total = (k: 'projects' | 'contracts' | 'clients') => data.reduce((n, c) => n + c[k], 0);
+  const toggle = async (c: Company) => {
+    try { await api(`/companies/${c.id}`, { method: 'PATCH', body: { active: !c.active } }); toast(tc('saved')); mutate(); } catch (e) { toast(errText(e), 'error'); }
+  };
+  return (
+    <>
+      <div className="grid-kpi" style={{ marginBottom: 18 }}>
+        <KpiCard main label={t('kpiCompanies')} value={data.length} icon={Building2} note={`${data.filter((c) => c.active).length} ${t('active').toLowerCase()}`} />
+        <KpiCard label={t('kpiClients')} value={total('clients')} icon={Users} />
+        <KpiCard label={t('kpiContracts')} value={total('contracts')} icon={FileSignature} />
+        <KpiCard label={t('kpiProjects')} value={total('projects')} icon={FolderKanban} />
+      </div>
+      <div className="card" style={{ padding: 0 }}>
+        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '16px 20px', borderBottom: '1px solid var(--line)' }}>
+          <div><h2 style={{ margin: 0, fontSize: 15 }}>{t('title')}</h2><p className="sub" style={{ margin: '3px 0 0' }}>{t('sub')}</p></div>
+          {groupWide && <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus size={16} />{t('new')}</button>}
+        </div>
+        <div style={{ padding: '6px 8px 8px' }}>
+          <DataTable rows={data} search={(c) => `${c.name} ${c.shortName} ${c.taxId} ${c.city ?? ''}`} initialSort={{ key: 'name', dir: 1 }} onRow={(c) => setEditing(c)} cols={[
+            { key: 'name', label: t('name'), sort: (c) => c.name, render: (c) => (
+              <div className="co-row">
+                <span className="co-mark">{c.billPrefix}</span>
+                <div style={{ minWidth: 0 }}><div style={{ fontWeight: 600 }}>{c.name}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{c.shortName}</div></div>
+              </div>) },
+            { key: 'taxId', label: t('taxId'), sort: (c) => c.taxId, render: (c) => <span className="num">{c.taxId}</span> },
+            { key: 'loc', label: t('location'), hideSm: true, sort: (c) => c.city ?? '', render: (c) => <span>{[c.city, c.country].filter(Boolean).join(', ')}</span> },
+            { key: 'records', label: t('records'), hideSm: true, align: 'r', sort: (c) => c.projects, render: (c) => (
+              <span className="num" style={{ color: 'var(--muted)' }} title={`${t('kpiClients')} · ${t('kpiContracts')} · ${t('kpiProjects')}`}>{c.clients} · {c.contracts} · <b style={{ color: 'var(--ink)' }}>{c.projects}</b></span>) },
+            { key: 'cur', label: t('baseCurrency'), hideSm: true, render: (c) => <span className="badge plain">{c.baseCurrency}</span> },
+            { key: 'status', label: tc('status'), sort: (c) => (c.active ? 0 : 1), render: (c) => <Badge value={c.active ? 'teal' : 'berry'} label={c.active ? t('active') : t('inactive')} /> },
+            { key: 'act', label: '', align: 'r', render: (c) => (
+              <span style={{ display: 'inline-flex', gap: 6 }} onClick={(e) => e.stopPropagation()}>
+                <button className="btn btn-ghost btn-sm" onClick={() => setEditing(c)}><Pencil size={14} />{tc('edit')}</button>
+                {groupWide && <button className="btn btn-quiet btn-sm" onClick={() => toggle(c)}>{c.active ? t('deactivate') : t('activate')}</button>}
+              </span>) },
+          ]} />
+        </div>
+      </div>
+      <CompanyForm company={editing} onClose={() => setEditing(null)} onDone={() => mutate()} />
+    </>
+  );
+}
+
+const blankCompany = (c?: Company | null) => ({
+  name: c?.name ?? '', shortName: c?.shortName ?? '', taxId: c?.taxId ?? '', city: c?.city ?? '', country: c?.country ?? 'Colombia', address: c?.address ?? '',
+  email: c?.email ?? '', phone: c?.phone ?? '', baseCurrency: (c?.baseCurrency ?? 'COP') as Currency, timezone: c?.timezone ?? 'America/Bogota',
+  billPrefix: c?.billPrefix ?? '', paymentTermDays: String(c?.paymentTermDays ?? 30), taxInfo: c?.taxInfo ?? '', bankInfo: c?.bankInfo ?? '',
+});
+
+function CompanyForm({ company, onClose, onDone }: { company: Company | 'new' | null; onClose(): void; onDone(): void }) {
+  const t = useTranslations('companies');
+  const tc = useTranslations('common');
+  const te = useTranslations('errors');
+  const tcur = useTranslations('enums.currency');
+  const existing = company && company !== 'new' ? company : null;
+  const f = useForm(blankCompany(existing));
+  useEffect(() => { if (company) f.setValues(blankCompany(existing)); }, [company]); // eslint-disable-line react-hooks/exhaustive-deps
+  const v = f.values;
+  // Instant feedback on the NIT check digit; the server checks it again.
+  const nitError = v.taxId.trim().length > 5 && checkTaxId(v.taxId, v.country) ? te('invalidTaxId') : null;
+  return (
+    <Drawer open={!!company} onClose={onClose} width={680} title={existing ? t('edit') : t('new')} sub={existing?.name}
+      footer={<><button className="btn btn-ghost" onClick={onClose}>{tc('cancel')}</button><button form="company" className="btn btn-primary" disabled={f.busy || !!nitError}>{f.busy ? tc('saving') : tc('save')}</button></>}>
+      <form id="company" style={{ display: 'grid', gap: 18 }} onSubmit={async (e) => {
+        e.preventDefault();
+        const body = {
+          ...v, paymentTermDays: Number(v.paymentTermDays) || 0, billPrefix: v.billPrefix.toUpperCase(),
+          city: v.city || null, address: v.address || null, email: v.email || null, phone: v.phone || null, taxInfo: v.taxInfo || null, bankInfo: v.bankInfo || null,
+        };
+        const ok = await f.submit(() => api(existing ? `/companies/${existing.id}` : '/companies', { method: existing ? 'PATCH' : 'POST', body }), existing ? tc('saved') : tc('created'));
+        if (ok) { onDone(); onClose(); }
+      }}>
+        <div className="label" style={{ color: 'var(--teal)' }}>{t('identity')}</div>
+        <Field label={t('name')} error={f.errors.name}><input className="input" required autoFocus minLength={3} value={v.name} onChange={(e) => f.set('name', e.target.value)} placeholder="Lupa Consultores S.A.S." /></Field>
+        <Grid>
+          <Field label={t('shortName')} error={f.errors.shortName}><input className="input" required minLength={2} maxLength={40} value={v.shortName} onChange={(e) => f.set('shortName', e.target.value)} /></Field>
+          <Field label={t('taxId')} hint={nitError ? undefined : t('taxIdHint')} error={nitError ?? f.errors.taxId}><input className="input num" required value={v.taxId} onChange={(e) => f.set('taxId', e.target.value)} placeholder="900.123.456-7" /></Field>
+        </Grid>
+        <Grid cols={3}>
+          <Field label={t('city')} optional><input className="input" value={v.city} onChange={(e) => f.set('city', e.target.value)} /></Field>
+          <Field label={t('country')}><input className="input" required value={v.country} onChange={(e) => f.set('country', e.target.value)} /></Field>
+          <Field label={t('address')} optional><input className="input" value={v.address} onChange={(e) => f.set('address', e.target.value)} /></Field>
+        </Grid>
+        <div className="label" style={{ color: 'var(--teal)', marginTop: 4 }}>{t('contact')}</div>
+        <Grid>
+          <Field label={t('email')} optional error={f.errors.email}><input className="input" type="email" value={v.email} onChange={(e) => f.set('email', e.target.value)} /></Field>
+          <Field label={t('phone')} optional><input className="input" type="tel" value={v.phone} onChange={(e) => f.set('phone', e.target.value)} /></Field>
+        </Grid>
+        <div className="label" style={{ color: 'var(--teal)', marginTop: 4 }}>{t('billing')}</div>
+        <Grid cols={4}>
+          <Field label={t('billPrefix')} error={f.errors.billPrefix}><input className="input num" required maxLength={6} pattern="[A-Za-z0-9]{1,6}" value={v.billPrefix} onChange={(e) => f.set('billPrefix', e.target.value.toUpperCase())} placeholder="CC" /></Field>
+          <Field label={t('paymentTerm')}><input className="input num" type="number" min={0} max={365} value={v.paymentTermDays} onChange={(e) => f.set('paymentTermDays', e.target.value)} /></Field>
+          <Field label={t('baseCurrency')}><Select value={v.baseCurrency} onChange={(e) => f.set('baseCurrency', e.target.value as Currency)}>{(['COP', 'USD'] as const).map((c) => <option key={c} value={c}>{tcur(c)}</option>)}</Select></Field>
+          <Field label={t('timezone')}><Select value={v.timezone} onChange={(e) => f.set('timezone', e.target.value)}>{['America/Bogota', 'America/Mexico_City', 'America/New_York'].map((z) => <option key={z}>{z}</option>)}</Select></Field>
+        </Grid>
+        <p className="sub" style={{ margin: '-8px 0 0' }}>{t('billPrefixHint')}</p>
+        <Field label={t('taxInfo')} optional><input className="input" value={v.taxInfo} onChange={(e) => f.set('taxInfo', e.target.value)} placeholder="Responsable de IVA · Régimen ordinario" /></Field>
+        <Field label={t('bankInfo')} optional hint={t('bankHint')}><textarea className="textarea" rows={2} value={v.bankInfo} onChange={(e) => f.set('bankInfo', e.target.value)} /></Field>
+        <FormError text={f.formError} />
+      </form>
+    </Drawer>
+  );
+}
+
+/* ───────── Group preferences ───────── */
+
+interface Group { orgName: string; baseCurrency: Currency; timezone: string }
+
+function GroupTab() {
+  const t = useTranslations('companies');
+  const tc = useTranslations('common');
+  const tcur = useTranslations('enums.currency');
+  const me = useMe();
+  const { data, error, mutate } = useSWR<Group>('/settings');
+  const f = useForm({ orgName: '', baseCurrency: 'COP' as Currency, timezone: 'America/Bogota' });
+  useEffect(() => { if (data) f.setValues({ ...data }); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const locked = !!me?.user.companyId;
+  if (error) return <ErrorState onRetry={() => mutate()} />;
+  if (!data) return <LoadingCards n={1} />;
+  return (
+    <form className="card card-pad" style={{ display: 'grid', gap: 20, maxWidth: 760 }} onSubmit={async (e) => {
+      e.preventDefault();
+      if (await f.submit(() => api('/settings', { method: 'PUT', body: f.values }), tc('saved'))) mutate();
+    }}>
+      <div><h2 style={{ margin: 0, fontSize: 15 }}>{t('groupTitle')}</h2><p className="sub" style={{ margin: '3px 0 0' }}>{t('groupSub')}</p></div>
+      <fieldset disabled={locked} style={{ border: 0, padding: 0, margin: 0, display: 'grid', gap: 18 }}>
+        <Field label={t('groupName')} error={f.errors.orgName}><input className="input" required value={f.values.orgName} onChange={(e) => f.set('orgName', e.target.value)} /></Field>
+        <Grid>
+          <Field label={t('reportCurrency')}><Select disabled={locked} value={f.values.baseCurrency} onChange={(e) => f.set('baseCurrency', e.target.value as Currency)}>{(['COP', 'USD'] as const).map((c) => <option key={c} value={c}>{tcur(c)}</option>)}</Select></Field>
+          <Field label={t('timezone')}><Select disabled={locked} value={f.values.timezone} onChange={(e) => f.set('timezone', e.target.value)}>{['America/Bogota', 'America/Mexico_City', 'America/New_York'].map((z) => <option key={z}>{z}</option>)}</Select></Field>
+        </Grid>
+      </fieldset>
+      <FormError text={f.formError} />
+      {!locked && <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button className="btn btn-primary" disabled={f.busy}>{f.busy ? tc('saving') : tc('save')}</button></div>}
+    </form>
   );
 }

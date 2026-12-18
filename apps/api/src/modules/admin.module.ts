@@ -1,21 +1,145 @@
-import { Body, Controller, Get, Module, Param, Patch, Post, Put } from '@nestjs/common';
+import { Body, Controller, Delete, ForbiddenException, Get, HttpCode, Module, Param, Patch, Post, Put } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { CurrentUser, PasswordResetService, SessionService } from '@nestjs/authentication';
-import { and, asc, eq, ne, sql } from 'drizzle-orm';
+import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
-import { settings, users } from '../db/schema.js';
-import { Area, AuditService, type AuthUser, type Db, fail, notFound, RuleException } from '../common/common.js';
+import { ROLES, checkTaxId, sharedEditable, sharedVisible, type CompanyScope } from '@lupa/core';
+import { clients, companies, contracts, projects, settings, teamMembers, users } from '../db/schema.js';
+import {
+  Area, AuditService, InScope, type AuthUser, type Db, fail, notFound, RuleException, uniqueViolation,
+} from '../common/common.js';
 
+/* ---------- Companies ("Mis empresas") ---------- */
+
+const CompanyIn = z.object({
+  name: z.string().trim().min(3).max(160),
+  shortName: z.string().trim().min(2).max(40),
+  taxId: z.string().trim().min(3).max(40),
+  city: z.string().trim().max(80).nullish(),
+  country: z.string().trim().min(2).max(60).default('Colombia'),
+  address: z.string().trim().max(200).nullish(),
+  email: z.email().nullish().or(z.literal('')),
+  phone: z.string().trim().max(40).nullish(),
+  baseCurrency: z.enum(['COP', 'USD']).default('COP'),
+  timezone: z.string().max(60).default('America/Bogota'),
+  billPrefix: z.string().trim().regex(/^[A-Za-z0-9]{1,6}$/, 'prefix'),
+  paymentTermDays: z.number().int().min(0).max(365).default(30),
+  taxInfo: z.string().max(1000).nullish(),
+  bankInfo: z.string().max(1000).nullish(),
+  active: z.boolean().optional(),
+});
+type CompanyBody = z.infer<typeof CompanyIn>;
+
+const companyError = (e: unknown) => {
+  const u = uniqueViolation(e);
+  if (u === 'companies_tax_id_uq') return new RuleException('duplicateTaxId');
+  if (u === 'companies_prefix_uq') return new RuleException('duplicatePrefix');
+  return e;
+};
+
+@Controller('companies')
+export class CompaniesController {
+  constructor(@InjectDrizzle() private readonly db: Db, private readonly audit: AuditService) {}
+
+  /** Every signed-in user reads the companies they can reach (for the switcher and the letterheads). */
+  @Get()
+  async list(@CurrentUser() u: AuthUser) {
+    const rows = await this.db
+      .select({
+        c: companies,
+        // Qualified by hand: in a one-table query drizzle prints bare column names, which the subquery would misread.
+        clients: sql<number>`(select count(*)::int from clients k where k.company_id = companies.id)`,
+        contracts: sql<number>`(select count(*)::int from contracts k where k.company_id = companies.id)`,
+        projects: sql<number>`(select count(*)::int from projects k where k.company_id = companies.id)`,
+      })
+      .from(companies)
+      .where(u.companyId ? eq(companies.id, u.companyId) : undefined)
+      .orderBy(asc(companies.name));
+    return rows.map(({ c, ...n }) => ({ ...c, ...n }));
+  }
+
+  /** Only group-wide directors open or remove companies; a company-bound director edits their own. */
+  private groupOnly(u: AuthUser) {
+    if (u.companyId) throw new ForbiddenException({ code: 'companyOutOfScope' });
+  }
+
+  private clean(b: Partial<CompanyBody>) {
+    return {
+      ...b,
+      ...(b.email !== undefined ? { email: b.email || null } : {}),
+      ...(b.billPrefix ? { billPrefix: b.billPrefix.toUpperCase() } : {}),
+    };
+  }
+
+  @Area('settings')
+  @Post()
+  async create(@CurrentUser() u: AuthUser, @Body({ schema: CompanyIn }) b: CompanyBody) {
+    this.groupOnly(u);
+    fail(checkTaxId(b.taxId, b.country));
+    try {
+      const [c] = await this.db.insert(companies).values(this.clean(b) as CompanyBody).returning();
+      await this.audit.log(u, 'create', 'company', c.id, c.name, undefined, { companyId: c.id });
+      return c;
+    } catch (e) {
+      throw companyError(e);
+    }
+  }
+
+  @Area('settings')
+  @Patch(':id')
+  async update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body({ schema: CompanyIn.partial() }) b: Partial<CompanyBody>) {
+    if (u.companyId && u.companyId !== id) throw notFound();
+    const [cur] = await this.db.select().from(companies).where(eq(companies.id, id));
+    if (!cur) throw notFound();
+    if (b.taxId !== undefined || b.country !== undefined) fail(checkTaxId(b.taxId ?? cur.taxId, b.country ?? cur.country));
+    if (b.active === false && u.companyId) fail('companyOutOfScope');
+    try {
+      const [c] = await this.db.update(companies).set(this.clean(b)).where(eq(companies.id, id)).returning();
+      await this.audit.log(u, 'update', 'company', id, c.name, b, { companyId: id });
+      return c;
+    } catch (e) {
+      throw companyError(e);
+    }
+  }
+
+  /** A company with records or people is kept: deactivate it instead. */
+  @Area('settings')
+  @Delete(':id')
+  @HttpCode(204)
+  async remove(@CurrentUser() u: AuthUser, @Param('id') id: string) {
+    this.groupOnly(u);
+    const [cur] = await this.db.select().from(companies).where(eq(companies.id, id));
+    if (!cur) throw notFound();
+    const [{ n }] = await this.db.select({
+      n: sql<number>`(select count(*)::int from ${clients} where ${clients.companyId} = ${id})
+        + (select count(*)::int from ${users} where ${users.companyId} = ${id})
+        + (select count(*)::int from ${teamMembers} where ${teamMembers.companyId} = ${id})`,
+    }).from(sql`(select 1) as one`);
+    if (n > 0) fail('companyInUse');
+    await this.db.delete(companies).where(eq(companies.id, id));
+    await this.audit.log(u, 'delete', 'company', id, cur.name, undefined, { companyId: null });
+  }
+}
+
+/* ---------- Users ---------- */
+
+const RoleIn = z.enum(ROLES);
 const Invite = z.object({
   email: z.email(),
   name: z.string().trim().min(2).max(80),
-  role: z.enum(['DIRECTOR', 'FINANCE', 'COLLABORATOR']),
+  role: RoleIn,
+  companyId: z.uuid().nullish(),
   locale: z.enum(['es', 'en']).default('es'),
 });
 const UserPatch = z.object({
-  role: z.enum(['DIRECTOR', 'FINANCE', 'COLLABORATOR']).optional(),
+  role: RoleIn.optional(),
   status: z.enum(['ACTIVE', 'SUSPENDED']).optional(),
   name: z.string().trim().min(2).max(80).optional(),
+  companyId: z.uuid().nullable().optional(),
+});
+
+const userOut = (u: typeof users.$inferSelect) => ({
+  id: u.id, email: u.email, name: u.name, role: u.role, companyId: u.companyId, status: u.status, locale: u.locale, createdAt: u.createdAt,
 });
 
 @Area('users')
@@ -28,83 +152,96 @@ export class UsersController {
     private readonly sessions: SessionService,
   ) {}
 
+  /** Users of the companies in scope, plus the group-wide ones. */
   @Get()
-  list() {
-    return this.db
-      .select({ id: users.id, email: users.email, name: users.name, role: users.role, status: users.status, locale: users.locale, createdAt: users.createdAt })
-      .from(users).orderBy(asc(users.name));
+  async list(@InScope() scope: CompanyScope) {
+    const rows = await this.db.select().from(users).orderBy(asc(users.name));
+    return rows.filter((u) => sharedVisible(scope, u.companyId)).map(userOut);
+  }
+
+  /** A company-bound director can only give access to their own company. */
+  private async companyFor(actor: AuthUser, requested: string | null | undefined) {
+    const companyId = actor.companyId ?? requested ?? null;
+    if (actor.companyId && requested !== undefined && requested !== actor.companyId) fail('companyOutOfScope');
+    if (companyId) {
+      const [c] = await this.db.select({ id: companies.id }).from(companies).where(eq(companies.id, companyId));
+      if (!c) throw notFound();
+    }
+    return companyId;
   }
 
   /** Creates the account and sends a link to choose a password. */
   @Post()
   async invite(@CurrentUser() u: AuthUser, @Body({ schema: Invite }) b: z.infer<typeof Invite>) {
+    const companyId = await this.companyFor(u, b.companyId);
     const [exists] = await this.db.select({ id: users.id }).from(users).where(sql`lower(${users.email}) = ${b.email.toLowerCase()}`);
     if (exists) throw new RuleException('emailTaken');
-    const [created] = await this.db.insert(users).values({ ...b, email: b.email.toLowerCase(), status: 'INVITED' }).returning();
+    const [created] = await this.db.insert(users).values({ ...b, companyId, email: b.email.toLowerCase(), status: 'INVITED' }).returning();
     this.reset.request(created.email);
-    await this.audit.log(u, 'invite', 'user', created.id, `${created.email} · ${created.role}`);
-    return { id: created.id, email: created.email, name: created.name, role: created.role, status: created.status, locale: created.locale };
+    await this.audit.log(u, 'invite', 'user', created.id, `${created.email} · ${created.role}`, undefined, { companyId });
+    return userOut(created);
   }
 
   @Patch(':id')
   async update(@CurrentUser() u: AuthUser, @Param('id') id: string, @Body({ schema: UserPatch }) b: z.infer<typeof UserPatch>) {
     const [cur] = await this.db.select().from(users).where(eq(users.id, id));
-    if (!cur) throw notFound();
-    if (id === u.id && (b.status === 'SUSPENDED' || (b.role && b.role !== 'DIRECTOR'))) fail('selfLockout');
-    if (cur.role === 'DIRECTOR' && ((b.role && b.role !== 'DIRECTOR') || b.status === 'SUSPENDED')) {
-      const [{ n }] = await this.db.select({ n: sql<number>`count(*)::int` }).from(users).where(and(eq(users.role, 'DIRECTOR'), eq(users.status, 'ACTIVE'), ne(users.id, id)));
+    if (!cur || !sharedVisible(u.companyId ? [u.companyId] : null, cur.companyId)) throw notFound();
+    if (!sharedEditable(u.companyId, cur.companyId)) fail('companyOutOfScope');
+    if (b.companyId !== undefined) b.companyId = await this.companyFor(u, b.companyId);
+    if (id === u.id && (b.status === 'SUSPENDED' || (b.role && b.role !== 'DIRECTOR') || (b.companyId !== undefined && b.companyId !== cur.companyId))) fail('selfLockout');
+    // The group director account is protected: there is always one active, group-wide director.
+    const losesGroupDirector = cur.role === 'DIRECTOR' && cur.status === 'ACTIVE' && cur.companyId === null
+      && ((b.role && b.role !== 'DIRECTOR') || b.status === 'SUSPENDED' || (b.companyId !== undefined && b.companyId !== null));
+    if (losesGroupDirector) {
+      const [{ n }] = await this.db.select({ n: sql<number>`count(*)::int` }).from(users)
+        .where(and(eq(users.role, 'DIRECTOR'), eq(users.status, 'ACTIVE'), isNull(users.companyId), ne(users.id, id)));
       if (n === 0) fail('lastDirector');
     }
     const [out] = await this.db.update(users).set(b).where(eq(users.id, id)).returning();
-    if (b.status === 'SUSPENDED') await this.sessions.revokeAll(id);
-    await this.audit.log(u, 'update', 'user', id, out.email, b);
-    return { id: out.id, email: out.email, name: out.name, role: out.role, status: out.status, locale: out.locale };
+    if (b.status === 'SUSPENDED' || (b.companyId !== undefined && b.companyId !== cur.companyId)) await this.sessions.revokeAll(id);
+    await this.audit.log(u, 'update', 'user', id, out.email, b, { companyId: out.companyId });
+    return userOut(out);
   }
 
   @Post(':id/resend')
   async resend(@CurrentUser() u: AuthUser, @Param('id') id: string) {
     const [cur] = await this.db.select().from(users).where(eq(users.id, id));
-    if (!cur) throw notFound();
+    if (!cur || !sharedEditable(u.companyId, cur.companyId)) throw notFound();
     this.reset.request(cur.email);
-    await this.audit.log(u, 'resendInvite', 'user', id, cur.email);
+    await this.audit.log(u, 'resendInvite', 'user', id, cur.email, undefined, { companyId: cur.companyId });
     return { ok: true };
   }
 }
 
+/* ---------- Group preferences ---------- */
+
 const SettingsIn = z.object({
   orgName: z.string().trim().min(2).max(120),
-  taxId: z.string().trim().max(40).nullish(),
-  address: z.string().trim().max(200).nullish(),
-  city: z.string().trim().max(80).nullish(),
-  email: z.email().nullish().or(z.literal('')),
-  phone: z.string().trim().max(40).nullish(),
   baseCurrency: z.enum(['COP', 'USD']),
   timezone: z.string().max(60),
-  billPrefix: z.string().trim().min(1).max(8),
 }).partial();
 
 @Controller('settings')
 export class SettingsController {
   constructor(@InjectDrizzle() private readonly db: Db, private readonly audit: AuditService) {}
 
-  /** Everyone signed in reads the organisation name; only Dirección edits. */
+  /** Everyone signed in reads the group name; only group-wide directors edit. */
   @Get()
   async get() {
     const [s] = await this.db.select().from(settings);
-    if (s) return s;
-    const [created] = await this.db.insert(settings).values({ id: 1 }).returning();
-    return created;
+    const row = s ?? (await this.db.insert(settings).values({ id: 1, orgName: 'Grupo Lupa' }).returning())[0];
+    return { orgName: row.orgName, baseCurrency: row.baseCurrency, timezone: row.timezone };
   }
 
   @Area('settings')
   @Put()
   async put(@CurrentUser() u: AuthUser, @Body({ schema: SettingsIn }) b: z.infer<typeof SettingsIn>) {
-    const v = { ...b, ...(b.email !== undefined ? { email: b.email || null } : {}) };
-    const [s] = await this.db.insert(settings).values({ id: 1, ...v }).onConflictDoUpdate({ target: settings.id, set: v }).returning();
-    await this.audit.log(u, 'update', 'settings', '1', s.orgName, b);
-    return s;
+    if (u.companyId) throw new ForbiddenException({ code: 'companyOutOfScope' });
+    const [s] = await this.db.insert(settings).values({ id: 1, ...b }).onConflictDoUpdate({ target: settings.id, set: b }).returning();
+    await this.audit.log(u, 'update', 'settings', '1', s.orgName, b, { companyId: null });
+    return { orgName: s.orgName, baseCurrency: s.baseCurrency, timezone: s.timezone };
   }
 }
 
-@Module({ controllers: [UsersController, SettingsController] })
+@Module({ controllers: [CompaniesController, UsersController, SettingsController] })
 export class AdminModule {}

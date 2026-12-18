@@ -16,6 +16,7 @@ import { MoneyInput } from '@/components/forms';
 import { Badge, DataTable, Drawer, ErrorState, Field, FormError, Grid, Kv, LoadingCards, PageHeader, Progress, Segmented } from '@/components/ui';
 import { Select } from '@/components/select';
 import { DateInput } from '@/components/date-input';
+import { CompanyTag } from '@/components/company';
 
 const TYPES = ['SERVICES', 'CONSULTING', 'LICENSE', 'SUPPORT', 'OTHER'] as const;
 const STATUSES = ['DRAFT', 'ACTIVE', 'SUSPENDED', 'CLOSED'] as const;
@@ -46,7 +47,7 @@ export default function Contracts() {
           toolbar={<Segmented<'ALL' | Status> size="sm" label={tc('status')} value={status} onChange={setStatus}
             options={[{ value: 'ALL', label: tc('all'), count: data.length }, ...STATUSES.map((s) => ({ value: s, label: ts(s), count: data.filter((c) => c.status === s).length }))]} />}
           cols={[
-            { key: 'name', label: tc('contract'), sort: (c) => c.name, render: (c) => <div><div style={{ fontWeight: 600 }}>{c.name}</div><div className="num" style={{ fontSize: 12.5, color: 'var(--muted)' }}>{c.code} · {c.clientName}</div></div> },
+            { key: 'name', label: tc('contract'), sort: (c) => c.name, render: (c) => <div><div style={{ fontWeight: 600 }}>{c.name}</div><div className="num" style={{ fontSize: 12.5, color: 'var(--muted)' }}><CompanyTag id={c.companyId} />{c.code} · {c.clientName}</div></div> },
             { key: 'type', label: t('type'), render: (c) => tt(c.type as 'OTHER') },
             { key: 'start', label: t('start'), sort: (c) => c.startDate, render: (c) => <span className="num">{fmt.date(c.startDate)}</span> },
             { key: 'amount', label: tc('amount'), align: 'r', sort: (c) => Number(c.amount), render: (c) => <span className="num" style={{ fontWeight: 600 }}>{fmt.money(c.amount, c.currency)}</span> },

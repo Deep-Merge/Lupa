@@ -8,7 +8,7 @@ import { AnimatePresence, motion } from 'motion/react';
 import { useTranslations } from 'next-intl';
 import { ArrowLeft, Banknote, Download, FilePlus2, FileText, Pencil, Plus, ReceiptText, UploadCloud, UserPlus, Users, X } from 'lucide-react';
 import { canWrite, seesMoney, type Currency } from '@lupa/core';
-import { api } from '@/lib/api';
+import { api, withCompany } from '@/lib/api';
 import { useForm } from '@/lib/form';
 import { todayBogota, useErrorText, useFmt, useToast } from '@/lib/providers';
 import type { BillRow, DocumentKind, DocumentRow, InstalmentRow, PaymentRow, ProjectDetail, User } from '@/lib/types';
@@ -382,7 +382,7 @@ function Documents({ p, canEdit, onChange }: { p: ProjectDetail; canEdit: boolea
                       {miss ? <Badge value={late || d.required ? 'berry' : 'amber'} label={t('missing')} /> : <Badge value="teal" label={t('uploaded')} />}
                     </span>
                     <span style={{ display: 'flex', gap: 6 }}>
-                      {latest && <a className="btn btn-quiet btn-icon btn-sm" href={`/api/documents/${d.id}/versions/${latest.version}`} aria-label={tc('download')} title={tc('download')}><Download size={15} /></a>}
+                      {latest && <a className="btn btn-quiet btn-icon btn-sm" href={withCompany(`/api/documents/${d.id}/versions/${latest.version}`)} aria-label={tc('download')} title={tc('download')}><Download size={15} /></a>}
                       {canEdit && <button className="btn btn-ghost btn-sm" onClick={() => setUpload(d)}><UploadCloud size={14} />{miss ? t('upload') : t('uploadNew')}</button>}
                     </span>
                   </div>
@@ -392,7 +392,7 @@ function Documents({ p, canEdit, onChange }: { p: ProjectDetail; canEdit: boolea
                         <div style={{ borderTop: '1px solid var(--line)', padding: '8px 18px 12px 74px' }}>
                           <div style={{ fontSize: 12, color: 'var(--muted)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '.06em', margin: '6px 0' }}>{t('versions')}</div>
                           {[...d.versions].sort((a, b) => b.version - a.version).map((v) => (
-                            <a key={v.id} href={`/api/documents/${d.id}/versions/${v.version}`} className="plain ver-row">
+                            <a key={v.id} href={withCompany(`/api/documents/${d.id}/versions/${v.version}`)} className="plain ver-row">
                               <b className="num">v{v.version}</b><span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{v.fileName}</span>
                               <span className="num" style={{ color: 'var(--muted)' }}>{fmt.bytes(v.size)}</span><span style={{ color: 'var(--muted)' }}>{fmt.dateTime(v.uploadedAt)}</span><Download size={14} />
                             </a>

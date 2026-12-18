@@ -13,6 +13,7 @@ import type { ExpenseRow, PaymentRow, TeamMember } from '@/lib/types';
 import { useMe } from '@/components/shell';
 import { ExpenseDrawer, TeamPaymentDrawer } from '@/components/forms';
 import { Badge, DataTable, Dialog, ErrorState, Fade, Field, FormError, Grid, Item, LoadingCards, PageHeader, Stagger, Tabs } from '@/components/ui';
+import { CompanyTag } from '@/components/company';
 
 export default function Costs() {
   const t = useTranslations('costs');
@@ -73,7 +74,7 @@ export default function Costs() {
               <DataTable rows={rows} search={(e) => `${e.description} ${e.payee ?? ''} ${e.teamMemberName ?? ''} ${e.projectName}`} initialSort={{ key: 'date', dir: -1 }}
                 cols={[
                   { key: 'date', label: tc('date'), sort: (e) => e.date, render: (e) => <span className="num">{fmt.date(e.date)}</span> },
-                  { key: 'proj', label: tc('project'), sort: (e) => e.projectName ?? '', render: (e) => <Link className="link-teal" href={`/projects/${e.projectId}?tab=costs`}>{e.projectName}</Link> },
+                  { key: 'proj', label: tc('project'), sort: (e) => e.projectName ?? '', render: (e) => <span><CompanyTag id={e.companyId} /><Link className="link-teal" href={`/projects/${e.projectId}?tab=costs`}>{e.projectName}</Link></span> },
                   { key: 'cat', label: t('category'), sort: (e) => e.category, render: (e) => <Badge value={e.category === 'STAFF' ? 'teal' : 'plain'} label={te(e.category)} /> },
                   { key: 'desc', label: t('description'), render: (e) => <div><div style={{ fontWeight: 500 }}>{e.description}</div>{(e.teamMemberName || e.payee) && <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{e.teamMemberName ?? e.payee}</div>}</div> },
                   { key: 'amt', label: tc('amount'), align: 'r', sort: (e) => Number(e.amount), render: (e) => <span className="num" style={{ fontWeight: 600 }}>{fmt.money(e.amount, e.currency ?? 'COP')}</span> },
