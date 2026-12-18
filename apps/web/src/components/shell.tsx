@@ -35,8 +35,8 @@ export const NAV: { group: 'general' | 'commercial' | 'operations' | 'finance' |
   ] },
   { group: 'commercial', items: [
     { href: '/clients', key: 'clients', icon: Building2, area: 'clients' },
-    { href: '/opportunities', key: 'opportunities', icon: TrendingUp },
-    { href: '/quotes', key: 'quotes', icon: FileText },
+    { href: '/opportunities', key: 'opportunities', icon: TrendingUp, area: 'opportunities' },
+    { href: '/quotes', key: 'quotes', icon: FileText, area: 'quotes' },
     { href: '/contracts', key: 'contracts', icon: FileSignature, area: 'contracts' },
   ] },
   { group: 'operations', items: [

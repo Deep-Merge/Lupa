@@ -1,4 +1,4 @@
-import type { AgingBucket, Currency, InstalmentState, Metrics, Role } from '@lupa/core';
+import type { AgingBucket, AmendmentType, Currency, InstalmentState, Metrics, OppStage, QuoteStatus, Role } from '@lupa/core';
 
 export type Locale = 'es' | 'en';
 export interface User { id: string; email: string; name: string; role: Role; locale: Locale; companyId: string | null }
@@ -60,8 +60,35 @@ export interface ProjectDetail extends ProjectRow {
   expenses?: ExpenseRow[];
 }
 
-export interface ClientRow { id: string; companyId: string; name: string; taxId: string | null; sector: string | null; city: string | null; contracts: number; projects: number }
-export interface ContractRow { id: string; companyId: string; clientId: string; clientName: string; code: string; name: string; type: string; currency: Currency; amount: string; startDate: string; endDate: string | null; status: string; supervisor: string | null; notes: string | null; allocated: string; available: string }
+export type ClientType = 'PUBLIC' | 'PRIVATE' | 'INTERNATIONAL';
+export interface ClientRow { id: string; companyId: string; name: string; taxId: string | null; type: ClientType; sector: string | null; city: string | null; country: string | null; contracts: number; projects: number }
+export type ContractStatus = 'DRAFT' | 'ACTIVE' | 'SUSPENDED' | 'LIQUIDATED';
+export interface ContractRow {
+  id: string; companyId: string; clientId: string; clientName: string; code: string; name: string; type: string; currency: Currency; amount: string; baseAmount: string; startDate: string; endDate: string | null;
+  status: ContractStatus; supervisor: string | null; notes: string | null; secopRef: string | null; cdp: string | null; rp: string | null; quoteId: string | null;
+  allocated: string; available: string; valueAtCutoff?: string; amendments?: number;
+}
+export interface AmendmentRow {
+  id: string; contractId: string; projectId: string | null; quoteId: string | null; reference: string; type: AmendmentType; amount: string; previousValue: string; newValue: string;
+  previousEndDate: string | null; newEndDate: string | null; effectiveDate: string; reason: string; evidence: string; createdAt: string; projectName: string | null; quoteNumber: string | null;
+}
+
+export interface OpportunityRow {
+  id: string; companyId: string; clientId: string; clientName: string; name: string; ownerId: string | null; ownerName: string | null; stage: OppStage; currency: Currency;
+  value: string; probability: number; expectedClose: string | null; nextContact: string | null; notes: string | null; lossReason: string | null; closedAt: string | null; quotes: number;
+}
+export interface QuoteLineRow { id?: string; description: string; quantity: string; unitPrice: string; discountPct: string; taxPct: string; position?: number }
+export interface QuoteRow {
+  id: string; companyId: string; clientId: string; clientName: string; opportunityId: string | null; opportunityName: string | null; rootId: string | null; number: string; version: number;
+  concept: string; currency: Currency; issueDate: string; validUntil: string; paymentTerms: string | null; notes: string | null; status: QuoteStatus; state: QuoteStatus;
+  subtotal: string; discount: string; tax: string; total: string; sentAt: string | null; decidedAt: string | null; evidence: string | null; reason: string | null;
+  contractId: string | null; contractCode: string | null; amendmentId: string | null;
+}
+export interface QuoteDetail extends Omit<QuoteRow, 'clientName' | 'opportunityName' | 'contractCode'> {
+  lines: QuoteLineRow[]; client: { id: string; name: string; taxId: string | null };
+  opportunity: { id: string; name: string; stage: OppStage } | null; contract: { id: string; code: string; status: ContractStatus } | null;
+  versions: { id: string; version: number; status: QuoteStatus; state: QuoteStatus; total: string; issueDate: string; validUntil: string }[];
+}
 export interface TeamMember { id: string; name: string; specialty: string | null; email: string | null; taxId: string | null; active: boolean }
 
 export interface ReceivablesData {

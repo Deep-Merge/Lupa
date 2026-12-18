@@ -49,11 +49,11 @@ async function main() {
   await db.insert(s.settings).values({ id: 1, orgName: 'Grupo Lupa' });
 
   const C = await db.insert(s.clients).values([
-    { companyId: lupa, name: 'Procuraduría General de la Nación', sector: 'Sector público', city: 'Bogotá' },
+    { companyId: lupa, type: 'PUBLIC', name: 'Procuraduría General de la Nación', sector: 'Sector público', city: 'Bogotá' },
     { companyId: lupa, name: 'Observatorio Radar Político', sector: 'Medios y análisis', city: 'Bogotá' },
     { companyId: lupa, name: 'Asesorías Migratorias Andinas', sector: 'Servicios legales', city: 'Medellín' },
     { companyId: lupa, name: 'Live Insight Research', sector: 'Investigación de mercados', city: 'Bogotá' },
-    { companyId: lupa, name: 'Grupo Consultor del Valle de México', sector: 'Consultoría', city: 'Ciudad de México' },
+    { companyId: lupa, type: 'INTERNATIONAL', country: 'México', name: 'Grupo Consultor del Valle de México', sector: 'Consultoría', city: 'Ciudad de México' },
   ]).returning();
   const [pgnC, radarC, inmC, liveC, mxC] = C;
   await db.insert(s.contacts).values([
@@ -62,11 +62,11 @@ async function main() {
   ]);
 
   const K = await db.insert(s.contracts).values([
-    { companyId: lupa, clientId: pgnC.id, code: 'PGN-2026-118', name: 'Analítica de datos para la gestión disciplinaria', type: 'SERVICES', currency: 'COP', amount: '60000000', startDate: '2026-06-01', endDate: '2027-03-31', supervisor: 'Supervisión PGN' },
-    { companyId: lupa, clientId: radarC.id, code: 'RAD-2026-07', name: 'Monitoreo y tablero electoral', type: 'CONSULTING', currency: 'COP', amount: '40000000', startDate: '2026-07-15', endDate: '2027-02-28' },
-    { companyId: lupa, clientId: inmC.id, code: 'INM-2026-03', name: 'Plataforma de seguimiento de trámites', type: 'SERVICES', currency: 'COP', amount: '30000000', startDate: '2026-08-01', endDate: '2027-01-31' },
-    { companyId: lupa, clientId: liveC.id, code: 'LIV-2026-11', name: 'Estudio de audiencias y licencia de datos', type: 'LICENSE', currency: 'COP', amount: '20000000', startDate: '2026-09-01', endDate: '2027-02-28' },
-    { companyId: lupa, clientId: mxC.id, code: 'MX-2026-02', name: 'Consultoría regional México', type: 'CONSULTING', currency: 'USD', amount: '20000', startDate: '2026-08-15', endDate: '2027-04-30' },
+    { companyId: lupa, clientId: pgnC.id, code: 'PGN-2026-118', name: 'Analítica de datos para la gestión disciplinaria', type: 'SERVICES', currency: 'COP', amount: '60000000', baseAmount: '60000000', startDate: '2026-06-01', endDate: '2027-03-31', supervisor: 'Supervisión PGN' },
+    { companyId: lupa, clientId: radarC.id, code: 'RAD-2026-07', name: 'Monitoreo y tablero electoral', type: 'CONSULTING', currency: 'COP', amount: '40000000', baseAmount: '40000000', startDate: '2026-07-15', endDate: '2027-02-28' },
+    { companyId: lupa, clientId: inmC.id, code: 'INM-2026-03', name: 'Plataforma de seguimiento de trámites', type: 'SERVICES', currency: 'COP', amount: '30000000', baseAmount: '30000000', startDate: '2026-08-01', endDate: '2027-01-31' },
+    { companyId: lupa, clientId: liveC.id, code: 'LIV-2026-11', name: 'Estudio de audiencias y licencia de datos', type: 'LICENSE', currency: 'COP', amount: '20000000', baseAmount: '20000000', startDate: '2026-09-01', endDate: '2027-02-28' },
+    { companyId: lupa, clientId: mxC.id, code: 'MX-2026-02', name: 'Consultoría regional México', type: 'CONSULTING', currency: 'USD', amount: '20000', baseAmount: '20000', startDate: '2026-08-15', endDate: '2027-04-30' },
   ]).returning();
 
   const P = await db.insert(s.projects).values([

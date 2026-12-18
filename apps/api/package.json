@@ -23,7 +23,8 @@
     "dev": "nest start --watch",
     "db:generate": "drizzle-kit generate",
     "db:migrate": "drizzle-kit migrate",
-    "db:seed": "tsx --env-file=.env src/db/seed.ts"
+    "db:seed": "tsx --env-file=.env src/db/seed.ts",
+    "db:seed:sales": "tsx --env-file=.env src/db/seed-sales.ts"
   },
   "dependencies": {
     "@lupa/core": "*",

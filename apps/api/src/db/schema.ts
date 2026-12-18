@@ -13,8 +13,12 @@ export const role = pgEnum('role', ['DIRECTOR', 'FINANCE', 'COLLABORATOR', 'PROJ
 export const userStatus = pgEnum('user_status', ['INVITED', 'ACTIVE', 'SUSPENDED']);
 export const locale = pgEnum('locale', ['es', 'en']);
 export const currency = pgEnum('currency', ['COP', 'USD']);
-export const contractType = pgEnum('contract_type', ['SERVICES', 'CONSULTING', 'LICENSE', 'SUPPORT', 'OTHER']);
-export const contractStatus = pgEnum('contract_status', ['DRAFT', 'ACTIVE', 'SUSPENDED', 'CLOSED']);
+export const contractType = pgEnum('contract_type', ['SERVICES', 'CONSULTING', 'LICENSE', 'SUPPORT', 'OTHER', 'SUPPLY']);
+export const contractStatus = pgEnum('contract_status', ['DRAFT', 'ACTIVE', 'SUSPENDED', 'LIQUIDATED']);
+export const clientType = pgEnum('client_type', ['PUBLIC', 'PRIVATE', 'INTERNATIONAL']);
+export const oppStage = pgEnum('opp_stage', ['NEW', 'QUALIFYING', 'DIAGNOSIS', 'PROPOSAL', 'NEGOTIATION', 'WON', 'LOST']);
+export const quoteStatus = pgEnum('quote_status', ['DRAFT', 'SENT', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'CANCELLED', 'REPLACED']);
+export const amendmentType = pgEnum('amendment_type', ['ADDITION', 'REDUCTION', 'EXTENSION']);
 export const projectStatus = pgEnum('project_status', ['PLANNING', 'ACTIVE', 'PAUSED', 'CLOSED']);
 export const risk = pgEnum('risk', ['LOW', 'MEDIUM', 'HIGH']);
 export const instalmentStatus = pgEnum('instalment_status', ['PLANNED', 'ISSUED', 'CANCELLED']);
@@ -126,9 +130,13 @@ export const clients = pgTable('clients', {
   companyId: uuid('company_id').notNull().references(() => companies.id),
   name: text('name').notNull(),
   taxId: text('tax_id'),
+  type: clientType('type').notNull().default('PRIVATE'),
   sector: text('sector'),
   city: text('city'),
+  country: text('country').notNull().default('Colombia'),
   address: text('address'),
+  email: text('email'),
+  phone: text('phone'),
   notes: text('notes'),
   createdAt: created(),
 }, (t) => [uniqueIndex('clients_name_uq').on(t.companyId, sql`lower(${t.name})`), index('clients_company_idx').on(t.companyId)]);
@@ -156,9 +164,100 @@ export const contracts = pgTable('contracts', {
   endDate: day('end_date'),
   status: contractStatus('status').notNull().default('ACTIVE'),
   supervisor: text('supervisor'),
+  /** Colombian public procurement references. */
+  secopRef: text('secop_ref'),
+  cdp: text('cdp'),
+  rp: text('rp'),
+  /** Value when signed; `amount` is the current value after amendments. */
+  baseAmount: money('base_amount'),
+  quoteId: uuid('quote_id'),
   notes: text('notes'),
   createdAt: created(),
 }, (t) => [uniqueIndex('contracts_code_uq').on(t.companyId, sql`lower(${t.code})`), index('contracts_company_idx').on(t.companyId)]);
+
+/* ---------- Sales: opportunities, quotes, amendments ---------- */
+
+export const opportunities = pgTable('opportunities', {
+  id: id(),
+  companyId: uuid('company_id').notNull().references(() => companies.id),
+  clientId: uuid('client_id').notNull().references(() => clients.id),
+  name: text('name').notNull(),
+  ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'set null' }),
+  stage: oppStage('stage').notNull().default('NEW'),
+  currency: currency('currency').notNull(),
+  value: money('value'),
+  probability: integer('probability').notNull().default(10),
+  expectedClose: day('expected_close'),
+  nextContact: day('next_contact'),
+  notes: text('notes'),
+  lossReason: text('loss_reason'),
+  closedAt: day('closed_at'),
+  createdAt: created(),
+}, (t) => [index('opps_company_idx').on(t.companyId), index('opps_client_idx').on(t.clientId)]);
+
+/** A quote version. Versions of one quote share number and rootId. */
+export const quotes = pgTable('quotes', {
+  id: id(),
+  companyId: uuid('company_id').notNull().references(() => companies.id),
+  clientId: uuid('client_id').notNull().references(() => clients.id),
+  opportunityId: uuid('opportunity_id').references(() => opportunities.id, { onDelete: 'set null' }),
+  /** The scope change this quote prices (M3); accepted, it becomes an amendment instead of a contract. */
+  changeId: uuid('change_id'),
+  rootId: uuid('root_id'),
+  number: text('number').notNull(),
+  version: integer('version').notNull().default(1),
+  concept: text('concept').notNull(),
+  currency: currency('currency').notNull(),
+  issueDate: day('issue_date').notNull(),
+  validUntil: day('valid_until').notNull(),
+  paymentTerms: text('payment_terms'),
+  notes: text('notes'),
+  status: quoteStatus('status').notNull().default('DRAFT'),
+  subtotal: money('subtotal'),
+  discount: money('discount'),
+  tax: money('tax'),
+  total: money('total'),
+  sentAt: day('sent_at'),
+  decidedAt: day('decided_at'),
+  evidence: text('evidence'),
+  reason: text('reason'),
+  contractId: uuid('contract_id').references(() => contracts.id, { onDelete: 'set null' }),
+  amendmentId: uuid('amendment_id'),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: created(),
+}, (t) => [uniqueIndex('quotes_number_uq').on(t.companyId, t.number, t.version), index('quotes_company_idx').on(t.companyId), index('quotes_root_idx').on(t.rootId)]);
+
+export const quoteLines = pgTable('quote_lines', {
+  id: id(),
+  quoteId: uuid('quote_id').notNull().references(() => quotes.id, { onDelete: 'cascade' }),
+  position: integer('position').notNull().default(0),
+  description: text('description').notNull(),
+  quantity: numeric('quantity', { precision: 12, scale: 2 }).notNull().default('1'),
+  unitPrice: money('unit_price'),
+  discountPct: numeric('discount_pct', { precision: 5, scale: 2 }).notNull().default('0'),
+  taxPct: numeric('tax_pct', { precision: 5, scale: 2 }).notNull().default('0'),
+}, (t) => [index('quote_lines_quote_idx').on(t.quoteId)]);
+
+/** Addition, reduction or extension of a contract in force. */
+export const amendments = pgTable('amendments', {
+  id: id(),
+  companyId: uuid('company_id').notNull().references(() => companies.id),
+  contractId: uuid('contract_id').notNull().references(() => contracts.id, { onDelete: 'cascade' }),
+  projectId: uuid('project_id').references(() => projects.id, { onDelete: 'set null' }),
+  quoteId: uuid('quote_id').references(() => quotes.id, { onDelete: 'set null' }),
+  reference: text('reference').notNull(),
+  type: amendmentType('type').notNull(),
+  amount: money('amount'),
+  previousValue: money('previous_value'),
+  newValue: money('new_value'),
+  previousEndDate: day('previous_end_date'),
+  newEndDate: day('new_end_date'),
+  effectiveDate: day('effective_date').notNull(),
+  reason: text('reason').notNull(),
+  evidence: text('evidence').notNull(),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: created(),
+}, (t) => [index('amendments_contract_idx').on(t.contractId)]);
 
 /* ---------- Projects ---------- */
 

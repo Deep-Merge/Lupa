@@ -91,7 +91,12 @@ async function main() {
         await db.execute(sql`delete from bills where project_id in (${pl})`);
         await db.execute(sql`delete from projects where id in (${pl})`);
       }
+      // Quotes and contracts point at each other: unlink, then delete in order.
+      await db.execute(sql`update quotes set contract_id = null where client_id in (${list})`);
+      await db.execute(sql`update contracts set quote_id = null where client_id in (${list})`);
       await db.execute(sql`delete from contracts where client_id in (${list})`);
+      await db.execute(sql`delete from quotes where client_id in (${list})`);
+      await db.execute(sql`delete from opportunities where client_id in (${list})`);
       await db.execute(sql`delete from clients where id in (${list})`);
       const gone = [...ids, ...pids, ...kids];
       await db.execute(sql`delete from audit_log where entity_id in (${sql.join(gone.map((i) => sql`${i}`), sql`, `)}) or (entity = 'bill' and entity_id not in (select id::text from bills))`);
@@ -117,7 +122,7 @@ async function main() {
     if (existing.has(c.name.toLowerCase())) continue;
     nClients++;
     const companyId = cos[ci++ % cos.length].id;
-    const [client] = await db.insert(s.clients).values({ companyId, name: c.name, sector: c.sector, city: c.city, taxId: c.usd ? null : `9${int(10, 99)}.${int(100, 999)}.${int(100, 999)}-${int(0, 9)}` }).returning();
+    const [client] = await db.insert(s.clients).values({ companyId, type: c.usd ? 'INTERNATIONAL' : /universidad|ministerio|secretar|alcald|gobern/i.test(c.name) ? 'PUBLIC' : 'PRIVATE', country: c.usd ? 'Estados Unidos' : 'Colombia', name: c.name, sector: c.sector, city: c.city, taxId: c.usd ? null : `9${int(10, 99)}.${int(100, 999)}.${int(100, 999)}-${int(0, 9)}` }).returning();
     await db.insert(s.contacts).values({ clientId: client.id, name: c.contact[0], position: c.contact[1], email: `${c.contact[0].split(' ').at(-1)!.toLowerCase().normalize('NFD').replace(/\p{M}/gu, '')}@${c.abbr.toLowerCase()}.test`, phone: c.usd ? `+1 305 555 0${int(100, 199)}` : `+57 3${int(10, 22)} ${int(100, 999)} ${int(1000, 9999)}`, isPrimary: true });
     audit.push({ userId: dir.id, companyId, action: 'create', entity: 'client', entityId: client.id, summary: client.name, at: stamp(addDays(TODAY, -int(40, 400))) });
 
@@ -133,7 +138,7 @@ async function main() {
       const amount = c.usd ? round(int(8, 60) * 1000, 500) : round(int(15, 180) * 1_000_000, 500_000);
       const code = `${c.abbr}-${start.slice(0, 4)}-${String(k).padStart(2, '0')}`;
       const [contract] = await db.insert(s.contracts).values({
-        companyId, clientId: client.id, code, name: svc.name, type: svc.type, currency, amount: String(amount), startDate: start, endDate: end, status: life,
+        companyId, clientId: client.id, code, name: svc.name, type: svc.type, currency, amount: String(amount), baseAmount: String(amount), startDate: start, endDate: end, status: life === 'CLOSED' ? 'LIQUIDATED' : life,
         supervisor: chance(0.6) ? c.contact[0] : null,
       }).returning();
       nContracts++;

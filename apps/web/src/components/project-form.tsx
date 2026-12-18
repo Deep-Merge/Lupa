@@ -16,7 +16,8 @@ import { DateInput } from './date-input';
 const STATUS: ProjectStatus[] = ['ACTIVE', 'PLANNING', 'PAUSED', 'CLOSED'];
 
 /** Create or edit a project. Used here and on the project page. */
-export function ProjectDrawer({ open, onClose, onDone, project }: { open: boolean; onClose(): void; onDone(id: string): void; project?: ProjectRow }) {
+/** `preset` opens a new project already linked to a contract ("Crear proyecto vinculado"). */
+export function ProjectDrawer({ open, onClose, onDone, project, preset }: { open: boolean; onClose(): void; onDone(id: string): void; project?: ProjectRow; preset?: { clientId: string; contractId: string; currency: Currency; name?: string } }) {
   const t = useTranslations('projects');
   const tc = useTranslations('common');
   const tcur = useTranslations('enums.currency');
@@ -25,8 +26,8 @@ export function ProjectDrawer({ open, onClose, onDone, project }: { open: boolea
   const tk = useTranslations('contracts');
   const fmt = useFmt();
   const blank = () => ({
-    clientId: project?.clientId ?? '', contractId: project?.contractId ?? '', code: project?.code ?? '', name: project?.name ?? '', description: project?.description ?? '',
-    currency: (project?.currency ?? 'COP') as Currency, amount: project?.amount ? project.amount.replace(/\.00$/, '') : '',
+    clientId: project?.clientId ?? preset?.clientId ?? '', contractId: project?.contractId ?? preset?.contractId ?? '', code: project?.code ?? '', name: project?.name ?? preset?.name ?? '', description: project?.description ?? '',
+    currency: (project?.currency ?? preset?.currency ?? 'COP') as Currency, amount: project?.amount ? project.amount.replace(/\.00$/, '') : '',
     costBudget: project?.costBudget && Number(project.costBudget) > 0 ? project.costBudget.replace(/\.00$/, '') : '',
     startDate: project?.startDate ?? '', endDate: project?.endDate ?? '', progress: project?.progress ?? 0, risk: (project?.risk ?? 'LOW') as Risk, status: (project?.status ?? 'ACTIVE') as ProjectStatus,
   });

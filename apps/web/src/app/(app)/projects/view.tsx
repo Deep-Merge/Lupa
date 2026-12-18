@@ -1,15 +1,15 @@
 'use client';
 
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
-import { useRouter } from 'next/navigation';
+import { useRouter, useSearchParams } from 'next/navigation';
 import useSWR from 'swr';
 import { AnimatePresence, motion } from 'motion/react';
 import { useTranslations } from 'next-intl';
-import { LayoutGrid, List, Plus, Search } from 'lucide-react';
+import { FileSignature, LayoutGrid, List, Plus, Search, X } from 'lucide-react';
 import { canWrite, seesMoney } from '@lupa/core';
 import { useFmt } from '@/lib/providers';
-import type { ProjectRow, ProjectStatus, Risk } from '@/lib/types';
+import type { ContractRow, ProjectRow, ProjectStatus, Risk } from '@/lib/types';
 import { useMe } from '@/components/shell';
 import { ProjectDrawer } from '@/components/project-form';
 import { Badge, DataTable, Empty, ErrorState, Item, LoadingCards, PageHeader, Progress, RiskBadge, Segmented, Stagger } from '@/components/ui';
@@ -31,11 +31,20 @@ export default function Projects() {
   const [status, setStatus] = useState<'ALL' | ProjectStatus>('ALL');
   const [q, setQ] = useState('');
   const [creating, setCreating] = useState(false);
+  // "Ver proyectos" from a contract filters by ?contract=; "Crear proyecto vinculado" arrives as ?newFor=.
+  const sp = useSearchParams();
+  const [contractId, setContractId] = useState<string | null>(sp.get('contract'));
+  const newFor = sp.get('newFor');
+  const { data: contracts } = useSWR<ContractRow[]>(contractId || newFor ? '/contracts' : null);
+  const contract = contracts?.find((c) => c.id === contractId) ?? null;
+  const presetK = contracts?.find((c) => c.id === newFor) ?? null;
+  useEffect(() => { if (presetK) setCreating(true); }, [presetK]);
+  const clearContract = () => { setContractId(null); history.replaceState(null, '', '/projects'); };
 
   const rows = useMemo(() => {
     const term = q.trim().toLowerCase();
-    return (data ?? []).filter((p) => (status === 'ALL' || p.status === status) && (!term || `${p.code} ${p.name} ${p.clientName}`.toLowerCase().includes(term)));
-  }, [data, status, q]);
+    return (data ?? []).filter((p) => (!contractId || p.contractId === contractId) && (status === 'ALL' || p.status === status) && (!term || `${p.code} ${p.name} ${p.clientName}`.toLowerCase().includes(term)));
+  }, [data, status, q, contractId]);
 
   const statusTone: Record<ProjectStatus, string> = { ACTIVE: 'teal', PLANNING: 'plain', PAUSED: 'amber', CLOSED: 'plain' };
 
@@ -49,6 +58,11 @@ export default function Projects() {
           <Search size={16} style={{ position: 'absolute', left: 13, top: 14, color: 'var(--faint)' }} />
           <input className="input" style={{ paddingLeft: 38, height: 44 }} placeholder={tc('search')} aria-label={tc('search')} value={q} onChange={(e) => setQ(e.target.value)} />
         </div>
+        {contractId && (
+          <button type="button" className="ver-chip on" onClick={clearContract} aria-label={tc('clear')}>
+            <FileSignature size={13} /><span className="num">{contract ? `${contract.code} · ${contract.name}` : '…'}</span><X size={13} />
+          </button>
+        )}
         <Segmented<'ALL' | ProjectStatus> size="sm" label={t('filterStatus')} value={status} onChange={setStatus}
           options={[{ value: 'ALL', label: tc('all'), count: data?.length ?? 0 }, ...STATUS.map((s) => ({ value: s, label: ts(s), count: data?.filter((p) => p.status === s).length ?? 0 }))]} />
         <div style={{ marginLeft: 'auto' }}>
@@ -111,7 +125,9 @@ export default function Projects() {
           </motion.div>
         </AnimatePresence>
       )}
-      <ProjectDrawer open={creating} onClose={() => setCreating(false)} onDone={(id) => { mutate(); router.push(`/projects/${id}`); }} />
+      <ProjectDrawer open={creating} onClose={() => { setCreating(false); if (newFor) history.replaceState(null, '', '/projects'); }}
+        preset={presetK ? { clientId: presetK.clientId, contractId: presetK.id, currency: presetK.currency, name: presetK.name } : undefined}
+        onDone={(id) => { mutate(); router.push(`/projects/${id}`); }} />
     </>
   );
 }
