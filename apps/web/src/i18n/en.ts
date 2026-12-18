@@ -14,6 +14,7 @@ const en: Messages = {
     currency: 'Currency', client: 'Client', project: 'Project', contract: 'Contract', reference: 'Reference', actions: 'Actions', details: 'Details',
     cutoff: 'Cut-off date', allClients: 'All clients', today: 'Today', viewAll: 'View all', of: 'of', days: '{n, plural, one {# day} other {# days}}',
     language: 'Language', signOut: 'Sign out', profile: 'My profile', empty: 'No records yet.',
+    themeLight: 'Switch to light theme', themeDark: 'Switch to dark theme', theme: 'Theme',
     exportCsv: 'Export CSV', exportCsvHint: 'Downloads the filtered table, every page',
     sampleNote: 'Sample data', confirm: 'Confirm', from: 'From', to: 'To', total: 'Total', more: 'More',
   },

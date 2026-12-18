@@ -16,12 +16,12 @@ export const metadata: Metadata = {
 export const viewport: Viewport = {
   width: 'device-width',
   initialScale: 1,
-  colorScheme: 'dark',
+  colorScheme: 'dark light',
   themeColor: '#10141d',
 };
 
-/* Sets the page language before the first paint. The workspace is dark only. */
-const langScript = `try{var l=localStorage.getItem('lupa-locale');if(l)document.documentElement.lang=l==='en'?'en':'es-CO'}catch(e){}`;
+/* Sets the language and the theme before the first paint, so a light page never flashes dark. Dark is the default. */
+const langScript = `try{var d=document.documentElement,l=localStorage.getItem('lupa-locale'),t=localStorage.getItem('lupa-theme');if(l)d.lang=l==='en'?'en':'es-CO';if(t==='light'){d.dataset.theme='light';var m=document.querySelector('meta[name=theme-color]');if(m)m.content='#f4f6fa'}}catch(e){}`;
 
 export default function RootLayout({ children }: LayoutProps<'/'>) {
   return (

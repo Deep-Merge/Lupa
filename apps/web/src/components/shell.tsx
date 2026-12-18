@@ -16,6 +16,7 @@ import { usePrefs } from '@/lib/providers';
 import type { Me, ProjectRow } from '@/lib/types';
 import { Segmented, ease } from './ui';
 import { DateInput } from './date-input';
+import { ThemeToggle } from './theme';
 import { Brand } from './brand';
 import { CompanySwitcher } from './company';
 
@@ -247,6 +248,7 @@ function TopBar({ me, onMenu, onSearch }: { me: Me; onMenu(): void; onSearch(): 
       <span className="sm-hide"><Segmented slide={false} size="sm" label={t('currency')} value={p.currency} onChange={p.setCurrency} options={[{ value: 'COP', label: 'COP' }, { value: 'USD', label: 'USD' }]} /></span>
       <span className="sm-hide"><DateInput required aria-label={t('cutoff')} title={t('cutoff')} value={p.cutoff} onChange={(e) => e.target.value && p.setCutoff(e.target.value)} style={{ width: 142, height: 34, fontSize: 12.5 }} /></span>
       <Segmented slide={false} size="sm" label={t('language')} value={p.locale} onChange={(l) => p.setLocale(l)} options={[{ value: 'es', label: 'ES' }, { value: 'en', label: 'EN' }]} />
+      <ThemeToggle />
       <span className="tb-sep sm-hide" />
       <div style={{ position: 'relative' }}>
         <button className="btn btn-quiet" onClick={() => setMenu((m) => !m)} aria-expanded={menu} aria-label={t('profile')} style={{ padding: '0 4px', gap: 6 }}>
