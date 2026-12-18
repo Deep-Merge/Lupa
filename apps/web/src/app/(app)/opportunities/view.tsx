@@ -47,9 +47,9 @@ export default function Opportunities() {
 
   // "Nueva oportunidad" from a client page arrives as ?new=<clientId>.
   const preset = sp.get('new');
-  useEffect(() => {
-    if (preset && can) { setForm({ clientId: preset }); history.replaceState(null, '', '/opportunities'); }
-  }, [preset, can]);
+  const [presetSeen, setPresetSeen] = useState<string | null>(null);
+  if (preset && can && preset !== presetSeen) { setPresetSeen(preset); setForm({ clientId: preset }); }
+  useEffect(() => { if (preset && can) history.replaceState(null, '', '/opportunities'); }, [preset, can]);
 
   const f = useMemo(() => funnel(data ?? [], currency), [data, currency]);
   const hasUsd = !!data?.some((o) => o.currency === 'USD');
@@ -297,7 +297,8 @@ function LossDialog({ o, onClose, onDone }: { o: OpportunityRow | null; onClose(
   const t = useTranslations('opportunities');
   const tc = useTranslations('common');
   const [reason, setReason] = useState('');
-  useEffect(() => { if (o) setReason(''); }, [o]);
+  const [seen, setSeen] = useState(o);
+  if (o !== seen) { setSeen(o); if (o) setReason(''); }
   return (
     <Dialog open={!!o} onClose={onClose} title={t('lossTitle')}
       footer={<><button className="btn btn-ghost" onClick={onClose}>{tc('cancel')}</button><button className="btn btn-danger" disabled={reason.trim().length < 3} onClick={() => onDone(reason.trim())}>{t('markLost')}</button></>}>

@@ -180,9 +180,11 @@ export class AlertRulesController {
   /** Sends today's digest now (Management only); without SMTP it reports that it is off. */
   @Post('digest/send')
   @HttpCode(200)
-  send(@CurrentUser() u: AuthUser) {
+  async send(@CurrentUser() u: AuthUser) {
     if (u.role !== 'DIRECTOR') throw new ForbiddenException({ code: 'forbidden' });
-    return this.digest.run();
+    const out = await this.digest.run();
+    await this.audit.log(u, 'digestSend', 'alertRule', null, `${out.sent}`, undefined, { companyId: null });
+    return out;
   }
 }
 

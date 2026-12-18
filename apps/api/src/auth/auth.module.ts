@@ -11,7 +11,7 @@ import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AuthStore } from './auth.store.js';
 import { users } from '../db/schema.js';
-import { type AuthUser, type Db, RuleException } from '../common/common.js';
+import { AuditService, type AuthUser, type Db, RuleException } from '../common/common.js';
 
 const publicUser = (u: typeof users.$inferSelect): AuthUser => ({ id: u.id, email: u.email, name: u.name, role: u.role, locale: u.locale, companyId: u.companyId });
 
@@ -63,7 +63,13 @@ export class AuthController {
     private readonly signInService: SignInService,
     private readonly mfa: MfaService,
     private readonly reset: PasswordResetService,
+    private readonly audit: AuditService,
   ) {}
+
+  /** Security events go to the audit log under the person's own company. */
+  private log(u: { id: string; companyId: string | null }, action: string, summary: string) {
+    return this.audit.log({ id: u.id, companyId: u.companyId } as AuthUser, action, 'user', u.id, summary, undefined, { companyId: u.companyId });
+  }
 
   @Public()
   @Throttle({ default: { limit: 8, ttl: 60_000 } })
@@ -75,6 +81,7 @@ export class AuthController {
     if (!ok || !u) throw new RuleException('badCredentials', 401);
     if (u.status === 'SUSPENDED') throw new RuleException('suspended', 403);
     const { session } = await this.signInService.signIn(u.id, { method: 'password' });
+    await this.log(u, 'signIn', u.email);
     return { mfa: session.mfa ?? null, user: session.mfa === 'pending' ? null : publicUser(u) };
   }
 
@@ -113,6 +120,7 @@ export class AuthController {
     const [u] = await this.db.select().from(users).where(eq(users.id, user.id));
     if (!(await this.hasher.verify(b.current, u?.passwordHash))) throw new RuleException('badCredentials', 422);
     await this.db.update(users).set({ passwordHash: await this.hasher.hash(b.next) }).where(eq(users.id, user.id));
+    await this.log(user, 'passwordChange', user.email);
   }
 
   /* Two-step verification set-up from the profile. */
@@ -125,6 +133,7 @@ export class AuthController {
   @HttpCode(200)
   async confirm(@CurrentUser() user: AuthUser, @Body({ schema: Code }) b: z.infer<typeof Code>) {
     if (!b.code || !(await this.signInService.confirmMfa(user.id, b.code))) throw new RuleException('badCode', 422);
+    await this.log(user, 'mfaOn', user.email);
     return { recoveryCodes: await this.mfa.generateRecoveryCodes(user.id) };
   }
 
@@ -133,6 +142,7 @@ export class AuthController {
   async disable(@CurrentUser() user: AuthUser, @Body({ schema: Code }) b: z.infer<typeof Code>) {
     if (!b.code || !(await this.mfa.verifyTotp(user.id, b.code))) throw new RuleException('badCode', 422);
     await this.mfa.disable(user.id);
+    await this.log(user, 'mfaOff', user.email);
   }
 
   @Public()
@@ -149,6 +159,8 @@ export class AuthController {
   async resetPassword(@Body({ schema: Reset }) b: z.infer<typeof Reset>) {
     const r = await this.reset.reset(b.token, b.password, { signIn: false });
     if (!r) throw new UnauthorizedException({ code: 'badToken' });
+    const [u] = await this.db.select({ id: users.id, companyId: users.companyId, email: users.email }).from(users).where(eq(users.id, r.userId));
+    if (u) await this.log(u, 'passwordReset', u.email);
     return { ok: true };
   }
 }

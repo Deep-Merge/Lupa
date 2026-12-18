@@ -39,9 +39,9 @@ export default function Quotes() {
   // "Preparar cotización" from an opportunity arrives as ?new=1&opportunity=<id>.
   const preset = sp.get('new');
   const presetOpp = sp.get('opportunity');
-  useEffect(() => {
-    if (preset && can) { setForm({ opportunityId: presetOpp ?? undefined }); history.replaceState(null, '', '/quotes'); }
-  }, [preset, presetOpp, can]);
+  const [presetSeen, setPresetSeen] = useState<string | null>(null);
+  if (preset && can && preset + (presetOpp ?? '') !== presetSeen) { setPresetSeen(preset + (presetOpp ?? '')); setForm({ opportunityId: presetOpp ?? undefined }); }
+  useEffect(() => { if (preset && can) history.replaceState(null, '', '/quotes'); }, [preset, can]);
 
   const today = todayBogota();
   const rows = useMemo(() => (data ?? []).filter((q) => status === 'ALL' || q.state === status), [data, status]);
@@ -96,6 +96,7 @@ export default function Quotes() {
 type Ask = 'accept' | 'reject' | 'cancel' | 'newVersion' | 'toContract' | 'amend' | null;
 
 function QuoteView({ id, can, onClose, onSwitch, onEdit, onChanged }: { id: string | null; can: boolean; onClose(): void; onSwitch(id: string): void; onEdit(q: QuoteDetail): void; onChanged(): void }) {
+  const router = useRouter();
   const t = useTranslations('quotes');
   const tc = useTranslations('common');
   const tq = useTranslations('enums.quoteStatus');
@@ -217,7 +218,7 @@ function QuoteView({ id, can, onClose, onSwitch, onEdit, onChanged }: { id: stri
         <p style={{ color: 'var(--muted)', margin: 0 }}>{t('versionText')}</p>
       </Dialog>
       {q && <TextAsk open={ask === 'amend'} title={tch('toAmendment')} text={tch('amendText', { total: fmt.money(q.total, q.currency) })} label={tch('amendRef')} cta={tch('toAmendment')} busy={busy} onClose={() => setAsk(null)} onOk={(v) => run('amendment', { reference: v.toUpperCase() })} />}
-      {q && <ContractAsk open={ask === 'toContract'} q={q} busy={busy} onClose={() => setAsk(null)} onOk={(body) => run('contract', body, (r) => { location.assign(`/contracts?open=${r.id}`); })} />}
+      {q && <ContractAsk open={ask === 'toContract'} q={q} busy={busy} onClose={() => setAsk(null)} onOk={(body) => run('contract', body, (r) => { router.push(`/contracts?open=${r.id}`); })} />}
     </>
   );
 }
@@ -238,7 +239,8 @@ function Totals({ currency, t: v }: { currency: Currency; t: { subtotal: string;
 function TextAsk({ open, title, text, label, cta, danger, busy, onClose, onOk }: { open: boolean; title: string; text: string; label: string; cta: string; danger?: boolean; busy: boolean; onClose(): void; onOk(v: string): void }) {
   const tc = useTranslations('common');
   const [v, setV] = useState('');
-  useEffect(() => { if (open) setV(''); }, [open]);
+  const [was, setWas] = useState(open);
+  if (open !== was) { setWas(open); if (open) setV(''); }
   return (
     <Dialog open={open} onClose={onClose} title={title}
       footer={<><button className="btn btn-ghost" onClick={onClose}>{tc('cancel')}</button><button className={`btn ${danger ? 'btn-danger' : 'btn-primary'}`} disabled={busy || v.trim().length < 3} onClick={() => onOk(v.trim())}>{cta}</button></>}>
@@ -257,7 +259,8 @@ function ContractAsk({ open, q, busy, onClose, onOk }: { open: boolean; q: Quote
   const tt = useTranslations('enums.contractType');
   const fmt = useFmt();
   const [v, setV] = useState({ code: '', type: 'SERVICES' as (typeof CTYPES)[number], startDate: todayBogota(), endDate: '', supervisor: '' });
-  useEffect(() => { if (open) setV({ code: '', type: 'SERVICES', startDate: todayBogota(), endDate: '', supervisor: '' }); }, [open]);
+  const [was, setWas] = useState(open);
+  if (open !== was) { setWas(open); if (open) setV({ code: '', type: 'SERVICES', startDate: todayBogota(), endDate: '', supervisor: '' }); }
   return (
     <Dialog open={open} onClose={onClose} title={t('contractTitle')}
       footer={<><button className="btn btn-ghost" onClick={onClose}>{tc('cancel')}</button><button className="btn btn-primary" disabled={busy || v.code.trim().length < 2} onClick={() => onOk({ ...v, endDate: v.endDate || null, supervisor: v.supervisor || null })}><FileSignature size={15} />{t('toContract')}</button></>}>
@@ -297,19 +300,25 @@ function QuoteForm({ value, onClose, onDone }: { value: QuoteDetail | { opportun
   });
   const f = useForm(blank());
   const [lines, setLines] = useState<(QuoteLineRow & { key: string })[]>([]);
-  useEffect(() => {
-    if (!value) return;
-    f.setValues(blank());
-    setLines((edit?.lines.length ? edit.lines.map((l) => ({ ...l, quantity: plain(l.quantity), unitPrice: plain(l.unitPrice), discountPct: plain(l.discountPct), taxPct: plain(l.taxPct) })) : [blankLine()]).map((l) => ({ ...l, key: crypto.randomUUID() })));
-  }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
-  // A preset opportunity fills client, currency, concept and value as soon as the list arrives.
-  useEffect(() => {
-    if (!value || edit || !presetOpp || !opps) return;
+  // Reset when another quote (or a new one) opens: done while rendering, keyed on the value.
+  const [seen, setSeen] = useState<typeof value>(null);
+  if (value !== seen) {
+    setSeen(value);
+    if (value) {
+      f.setValues(blank());
+      setLines((edit?.lines.length ? edit.lines.map((l) => ({ ...l, quantity: plain(l.quantity), unitPrice: plain(l.unitPrice), discountPct: plain(l.discountPct), taxPct: plain(l.taxPct) })) : [blankLine()]).map((l) => ({ ...l, key: crypto.randomUUID() })));
+    }
+  }
+  // A preset opportunity fills client, currency, concept and value once the list arrives.
+  const [presetDone, setPresetDone] = useState<typeof value>(null);
+  if (value && !edit && presetOpp && opps && presetDone !== value) {
+    setPresetDone(value);
     const o = opps.find((x) => x.id === presetOpp);
-    if (!o) return;
-    f.setValues((v) => ({ ...v, clientId: o.clientId, opportunityId: o.id, currency: o.currency, concept: v.concept || o.name }));
-    if (Number(o.value) > 0) setLines([{ ...blankLine(), description: o.name, unitPrice: plain(o.value), key: crypto.randomUUID() }]);
-  }, [value, opps]); // eslint-disable-line react-hooks/exhaustive-deps
+    if (o) {
+      f.setValues((v) => ({ ...v, clientId: o.clientId, opportunityId: o.id, currency: o.currency, concept: v.concept || o.name }));
+      if (Number(o.value) > 0) setLines([{ ...blankLine(), description: o.name, unitPrice: plain(o.value), key: crypto.randomUUID() }]);
+    }
+  }
   const v = f.values;
   const clean = lines.map((l) => ({
     description: l.description, quantity: l.quantity.trim() || '0', unitPrice: l.unitPrice ? cleanMoney(l.unitPrice, v.currency) : '0',

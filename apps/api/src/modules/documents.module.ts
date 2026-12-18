@@ -24,6 +24,31 @@ const ALLOWED = new Set([
 ]);
 const MAX = 25 * 1024 * 1024;
 
+/**
+ * The browser's declared type is only a claim: the first bytes must agree with it,
+ * so a renamed script or page never lands as a "picture" or a "spreadsheet".
+ */
+export function contentMatches(mime: string, buf: Buffer): boolean {
+  const head = (n: number) => buf.subarray(0, n);
+  const starts = (...b: number[]) => b.every((x, i) => buf[i] === x);
+  switch (mime) {
+    case 'application/pdf': return head(5).toString('latin1') === '%PDF-';
+    case 'image/png': return starts(0x89, 0x50, 0x4e, 0x47, 0x0d, 0x0a, 0x1a, 0x0a);
+    case 'image/jpeg': return starts(0xff, 0xd8, 0xff);
+    case 'image/webp': return head(4).toString('latin1') === 'RIFF' && buf.subarray(8, 12).toString('latin1') === 'WEBP';
+    case 'application/vnd.openxmlformats-officedocument.wordprocessingml.document':
+    case 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet':
+    case 'application/zip': return starts(0x50, 0x4b, 0x03, 0x04) || starts(0x50, 0x4b, 0x05, 0x06);
+    case 'application/msword':
+    case 'application/vnd.ms-excel': return starts(0xd0, 0xcf, 0x11, 0xe0, 0xa1, 0xb1, 0x1a, 0xe1);
+    case 'text/csv': {
+      const s = head(4096);
+      return !s.includes(0) && !/^\s*</.test(s.toString('utf8'));
+    }
+    default: return false;
+  }
+}
+
 const DocIn = z.object({
   projectId: z.uuid(),
   kind: z.enum(['CONTRACT', 'BILL_SUPPORT', 'MINUTES', 'BILL', 'RECEIPT', 'REPORT', 'OTHER']),
@@ -113,7 +138,7 @@ export class DocumentsController {
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: MAX } }))
   async upload(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @UploadedFile() file?: UploadedFileLike) {
     if (!file) fail('fileRequired');
-    if (!ALLOWED.has(file!.mimetype)) fail('fileType');
+    if (!ALLOWED.has(file!.mimetype) || !contentMatches(file!.mimetype, file!.buffer)) fail('fileType');
     const [d] = await this.db.select().from(documents).where(eq(documents.id, id));
     if (!d) throw notFound();
     const companyId = await this.assertProject(u, scope, d.projectId);

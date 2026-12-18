@@ -115,8 +115,10 @@ async function main() {
   let nClients = 0, nContracts = 0, nProjects = 0, nIns = 0, nPay = 0, nBills = 0, nExp = 0;
 
   // Demo clients are spread over the group's companies, so "all companies" has something to consolidate.
-  const cos = await db.select({ id: s.companies.id }).from(s.companies).orderBy(s.companies.name);
-  if (!cos.length) throw new Error('Run the base seed first: it creates the companies.');
+  // The base seed's company (oldest) holds Androw's five projects, so the rotation starts with the others.
+  const all = await db.select({ id: s.companies.id }).from(s.companies).orderBy(s.companies.createdAt, s.companies.name);
+  if (!all.length) throw new Error('Run the base seed first: it creates the companies.');
+  const cos = all.length > 1 ? [...all.slice(1), all[0]] : all;
   let ci = 0;
   for (const c of CLIENTS) {
     if (existing.has(c.name.toLowerCase())) continue;

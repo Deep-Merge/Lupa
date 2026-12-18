@@ -1,6 +1,8 @@
 # Lupa
 
-Project-finance CRM: contracts, collection invoices (cuentas de cobro), payments, costs, receivables and documents per project. Spanish and English.
+CRM and project-finance tool for a group of companies: sales (clients, opportunities, quotes, contracts), operations (projects, activities, support, licences) and money (collection invoices, payment orders, payments, receivables, costs, treasury), with alerts, reports and an audit log. Spanish and English.
+
+See [docs/handover.md](docs/handover.md) for roles, the rules behind the numbers, configuration and releases, and [docs/test-checklist.md](docs/test-checklist.md) for the acceptance walkthrough.
 
 ## Structure
 
@@ -14,7 +16,7 @@ Project-finance CRM: contracts, collection invoices (cuentas de cobro), payments
 npm install
 npm run db:up                      # PostgreSQL on port 5433 (Docker), or: npm run db
 cp apps/api/.env.example apps/api/.env   # then fill in TOTP_ENCRYPTION_KEY
-cd apps/api && npx drizzle-kit migrate && npx tsx --env-file=.env src/db/seed.ts
+cd apps/api && npx drizzle-kit migrate && npm run db:seed:all   # full demo (wipes business data)
 npm run dev                        # API on :4000, web on :3000
 ```
 
@@ -23,4 +25,5 @@ npm run dev                        # API on :4000, web on :3000
 ```bash
 npm test -w @lupa/core                                   # money, rules, roles and company scope
 cd apps/api && npx vitest run --config ./vitest.config.e2e.ts   # API end to end, on throwaway lupa_test_* databases
+cd apps/web && npm run lint && npm run check:i18n               # lint, and every translation key exists in es and en
 ```

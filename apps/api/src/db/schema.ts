@@ -298,7 +298,7 @@ export const projects = pgTable('projects', {
   risk: risk('risk').notNull().default('LOW'),
   status: projectStatus('status').notNull().default('ACTIVE'),
   createdAt: created(),
-}, (t) => [uniqueIndex('projects_code_uq').on(t.companyId, sql`lower(${t.code})`), index('projects_company_idx').on(t.companyId)]);
+}, (t) => [uniqueIndex('projects_code_uq').on(t.companyId, sql`lower(${t.code})`), index('projects_company_idx').on(t.companyId), index('projects_company_status_idx').on(t.companyId, t.status)]);
 
 /** The project team. Removing someone keeps the row (active = false) so their history stays. */
 export const projectMembers = pgTable('project_members', {
@@ -309,7 +309,7 @@ export const projectMembers = pgTable('project_members', {
   dedication: integer('dedication').notNull().default(100),
   active: boolean('active').notNull().default(true),
   addedAt: day('added_at'),
-}, (t) => [primaryKey({ columns: [t.projectId, t.userId] })]);
+}, (t) => [primaryKey({ columns: [t.projectId, t.userId] }), index('project_members_user_idx').on(t.userId)]);
 
 /* ---------- Operations (M3) ---------- */
 
@@ -328,7 +328,7 @@ export const tasks = pgTable('tasks', {
   dependsOnId: uuid('depends_on_id'),
   notes: text('notes'),
   createdAt: created(),
-}, (t) => [index('tasks_project_idx').on(t.projectId), index('tasks_owner_idx').on(t.ownerId)]);
+}, (t) => [index('tasks_project_idx').on(t.projectId), index('tasks_owner_idx').on(t.ownerId), index('tasks_status_due_idx').on(t.status, t.dueDate)]);
 
 export const deliverables = pgTable('deliverables', {
   id: id(),
@@ -410,7 +410,7 @@ export const tickets = pgTable('tickets', {
   resolvedAt: day('resolved_at'),
   createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
   createdAt: created(),
-}, (t) => [index('tickets_project_idx').on(t.projectId)]);
+}, (t) => [index('tickets_project_idx').on(t.projectId), index('tickets_status_target_idx').on(t.status, t.targetDate)]);
 
 /** Licences and renewals sold or managed for a project. */
 export const licences = pgTable('licences', {
@@ -428,7 +428,7 @@ export const licences = pgTable('licences', {
   ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'set null' }),
   notes: text('notes'),
   createdAt: created(),
-}, (t) => [index('licences_project_idx').on(t.projectId)]);
+}, (t) => [index('licences_project_idx').on(t.projectId), index('licences_status_end_idx').on(t.status, t.endDate)]);
 
 /** Global alert rules ("Reglas globales de alertas"): which events raise alerts, and how many days ahead. */
 export const alertRules = pgTable('alert_rules', {
@@ -511,7 +511,7 @@ export const bills = pgTable('bills', {
   cancelReason: text('cancel_reason'),
   notes: text('notes'),
   createdAt: created(),
-}, (t) => [uniqueIndex('bills_number_uq').on(t.number), index('bills_instalment_idx').on(t.instalmentId)]);
+}, (t) => [uniqueIndex('bills_number_uq').on(t.number), index('bills_instalment_idx').on(t.instalmentId), index('bills_status_due_idx').on(t.status, t.dueDate)]);
 
 export const billSupports = pgTable('bill_supports', {
   id: id(),
@@ -565,7 +565,7 @@ export const orders = pgTable('orders', {
   reason: text('reason'),
   notes: text('notes'),
   createdAt: created(),
-}, (t) => [index('orders_project_idx').on(t.projectId), index('orders_bill_idx').on(t.billId)]);
+}, (t) => [index('orders_project_idx').on(t.projectId), index('orders_bill_idx').on(t.billId), index('orders_status_request_idx').on(t.status, t.requestDate)]);
 
 export const payments = pgTable('payments', {
   id: id(),
@@ -592,7 +592,7 @@ export const payments = pgTable('payments', {
   originalStatus: paymentStatus('original_status'),
   createdBy: uuid('created_by').references(() => users.id),
   createdAt: created(),
-}, (t) => [index('payments_project_idx').on(t.projectId), index('payments_instalment_idx').on(t.instalmentId)]);
+}, (t) => [index('payments_project_idx').on(t.projectId), index('payments_instalment_idx').on(t.instalmentId), index('payments_project_date_idx').on(t.projectId, t.date)]);
 
 /** Payment promises made by the client on a bill. */
 export const commitments = pgTable('collection_commitments', {

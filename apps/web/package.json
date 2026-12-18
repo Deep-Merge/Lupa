@@ -6,7 +6,8 @@
     "dev": "next dev --webpack",
     "build": "next build --webpack",
     "start": "next start",
-    "lint": "eslint"
+    "lint": "eslint",
+    "check:i18n": "node --experimental-strip-types --no-warnings scripts/check-i18n.mjs"
   },
   "dependencies": {
     "@lupa/core": "*",
