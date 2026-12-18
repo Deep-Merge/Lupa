@@ -19,45 +19,16 @@ export function todayBogota() {
   return new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 }
 
-/* ───────── Preferences: language, theme, currency, cut-off, client filter ───────── */
+/* ───────── Preferences: language, currency, cut-off, client filter ───────── */
 
-type Theme = 'light' | 'dark' | 'system';
 interface Prefs {
   locale: Locale; setLocale(l: Locale, persist?: boolean): void;
-  theme: Theme; setTheme(t: Theme): void;
   currency: Currency; setCurrency(c: Currency): void;
   cutoff: string; setCutoff(d: string): void;
   clientId: string; setClientId(id: string): void;
 }
 const PrefsCtx = createContext<Prefs | null>(null);
 export const usePrefs = () => useContext(PrefsCtx)!;
-
-/** The theme a running transition is switching to; other calls leave the page alone until it is done. */
-let pending: string | null = null;
-
-/**
- * Switches light/dark as one soft cross-fade of the whole page (View Transitions): the browser
- * fades between still pictures of the page before and after, so nothing re-renders while it
- * plays and it stays smooth without a graphics card. Timing lives in globals.css. Colour
- * transitions are paused for the swap so the new picture is final. Instant on load, for reduced
- * motion, and where unsupported.
- */
-function applyTheme(t: Theme, animate = false) {
-  const dark = t === 'dark' || (t === 'system' && window.matchMedia('(prefers-color-scheme: dark)').matches);
-  const root = document.documentElement;
-  const next = dark ? 'dark' : 'light';
-  if (pending === next || (pending === null && root.dataset.theme === next)) return;
-  const swap = () => { root.classList.add('theme-flip'); root.dataset.theme = next; void root.offsetHeight; };
-  const done = () => { pending = null; requestAnimationFrame(() => requestAnimationFrame(() => root.classList.remove('theme-flip'))); };
-  const vt = (document as Document & { startViewTransition?(cb: () => void): { finished: Promise<void> } }).startViewTransition;
-  if (animate && vt && !window.matchMedia('(prefers-reduced-motion: reduce)').matches) {
-    pending = next;
-    vt.call(document, swap).finished.finally(done);
-  } else {
-    swap();
-    done();
-  }
-}
 
 /* ───────── Toasts ───────── */
 
@@ -73,16 +44,13 @@ function Toasts({ items }: { items: Toast[] }) {
           <motion.div
             key={t.id}
             layout
+            className="toast"
             initial={{ opacity: 0, y: 16, scale: 0.96 }}
             animate={{ opacity: 1, y: 0, scale: 1 }}
             exit={{ opacity: 0, y: 8, scale: 0.98, transition: { duration: 0.18 } }}
             transition={{ type: 'spring', stiffness: 420, damping: 32 }}
-            style={{
-              display: 'flex', alignItems: 'center', gap: 10, padding: '12px 16px', borderRadius: 14, minWidth: 260,
-              background: 'var(--ink)', color: 'var(--bg)', boxShadow: 'var(--shadow-lg)', fontSize: 14, fontWeight: 500,
-            }}
           >
-            <span style={{ width: 8, height: 8, borderRadius: 9, flex: 'none', background: t.tone === 'ok' ? '#4fc3bb' : '#ee88a7' }} />
+            <i style={{ background: t.tone === 'ok' ? 'var(--green)' : 'var(--berry)' }} />
             {t.text}
           </motion.div>
         ))}
@@ -94,7 +62,6 @@ function Toasts({ items }: { items: Toast[] }) {
 export function Providers({ children }: { children: ReactNode }) {
   const [ready, setReady] = useState(false);
   const [locale, setLocaleState] = useState<Locale>('es');
-  const [theme, setThemeState] = useState<Theme>('light');
   const [currency, setCurrencyState] = useState<Currency>('COP');
   const [cutoff, setCutoffState] = useState(todayBogota());
   const [clientId, setClientIdState] = useState('');
@@ -105,21 +72,10 @@ export function Providers({ children }: { children: ReactNode }) {
     // Saved preferences are read after hydration so server and client render the same first frame.
     // eslint-disable-next-line react-hooks/set-state-in-effect
     if (l === 'es' || l === 'en') setLocaleState(l);
-    const t = read('lupa-theme') as Theme | null;
-    if (t) setThemeState(t);
     const c = read('lupa-currency');
     if (c === 'COP' || c === 'USD') setCurrencyState(c);
     setReady(true);
   }, []);
-
-  useEffect(() => {
-    applyTheme(theme);
-    if (theme !== 'system') return;
-    const mq = window.matchMedia('(prefers-color-scheme: dark)');
-    const on = () => applyTheme('system');
-    mq.addEventListener('change', on);
-    return () => mq.removeEventListener('change', on);
-  }, [theme]);
 
   useEffect(() => {
     document.documentElement.lang = locale === 'es' ? 'es-CO' : 'en';
@@ -139,11 +95,10 @@ export function Providers({ children }: { children: ReactNode }) {
 
   const prefs = useMemo<Prefs>(() => ({
     locale, setLocale,
-    theme, setTheme: (t) => { applyTheme(t, true); setThemeState(t); write('lupa-theme', t); },
     currency, setCurrency: (c) => { setCurrencyState(c); write('lupa-currency', c); },
     cutoff, setCutoff: setCutoffState,
     clientId, setClientId: setClientIdState,
-  }), [locale, setLocale, theme, currency, cutoff, clientId]);
+  }), [locale, setLocale, currency, cutoff, clientId]);
 
   return (
     <PrefsCtx.Provider value={prefs}>

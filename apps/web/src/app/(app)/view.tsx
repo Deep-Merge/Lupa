@@ -52,7 +52,7 @@ export default function Dashboard() {
   );
 }
 
-/** Hero split colours: alert red, warm bronze, and pale sunlight for what is still to bill. */
+/** Balance split: overdue in red, current in green, still to bill in blue (design system V5). */
 const HERO = { overdue: 'var(--hero-over)', current: 'var(--hero-current)', toBill: 'var(--hero-bill)' };
 
 function MoneyDashboard({ data }: { data: DashboardData }) {
@@ -73,8 +73,7 @@ function MoneyDashboard({ data }: { data: DashboardData }) {
       <div className="grid-2">
         <Item>
           <div className="card hero-card">
-            <span className="hero-light" aria-hidden /><span className="hero-pane" aria-hidden />
-            <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
+                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12 }}>
               <span className="hero-k">{t('receivable')}</span>
               <span className="hero-badge">{c}</span>
             </div>
@@ -112,7 +111,7 @@ function MoneyDashboard({ data }: { data: DashboardData }) {
             <div className="card-h">
               <div><div className="card-t">{t('flow')}</div><div className="card-s">{t('flowHint')}</div></div>
               <div style={{ display: 'flex', gap: 14, fontSize: 13, color: 'var(--muted)' }}>
-                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Dot c="var(--teal)" />{t('in')}</span>
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Dot c="var(--green)" />{t('in')}</span>
                 <span style={{ display: 'flex', alignItems: 'center', gap: 6 }}><Dot c="var(--berry)" />{t('out')}</span>
               </div>
             </div>

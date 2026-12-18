@@ -4,7 +4,7 @@ import { useEffect, useState } from 'react';
 import { useSWRConfig } from 'swr';
 import { AnimatePresence, motion } from 'motion/react';
 import { useTranslations } from 'next-intl';
-import { Copy, Monitor, Moon, ShieldCheck, ShieldOff, Sun } from 'lucide-react';
+import { Copy, ShieldCheck, ShieldOff } from 'lucide-react';
 import QRCode from 'qrcode';
 import { api } from '@/lib/api';
 import { useForm } from '@/lib/form';
@@ -41,13 +41,6 @@ export default function Profile() {
             <Grid>
               <div style={{ display: 'grid', gap: 8, justifyItems: 'start' }}><span className="label">{tc('language')}</span>
                 <Segmented value={p.locale} onChange={(l) => { p.setLocale(l); mutate('/auth/me'); toast(l === 'es' ? 'Idioma: español' : 'Language: English'); }} options={[{ value: 'es', label: 'Español' }, { value: 'en', label: 'English' }]} />
-              </div>
-              <div style={{ display: 'grid', gap: 8, justifyItems: 'start' }}><span className="label">{t('theme')}</span>
-                <Segmented value={p.theme} onChange={p.setTheme} options={[
-                  { value: 'light', label: <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}><Sun size={14} />{tc('lightMode').split(' ')[0]}</span> },
-                  { value: 'dark', label: <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}><Moon size={14} />{tc('darkMode').split(' ')[0]}</span> },
-                  { value: 'system', label: <span style={{ display: 'flex', gap: 6, alignItems: 'center' }}><Monitor size={14} />{t('system')}</span> },
-                ]} />
               </div>
             </Grid>
           </section>
@@ -95,7 +88,7 @@ function Mfa({ enabled, onChange }: { enabled: boolean; onChange(): void }) {
 
   const start = () => f.submit(async () => {
     const r = await api<{ secret: string; uri: string }>('/auth/mfa/enroll', { method: 'POST' });
-    const qr = await QRCode.toDataURL(r.uri, { margin: 1, width: 220, color: { dark: '#2b1c06', light: '#ffffff' } });
+    const qr = await QRCode.toDataURL(r.uri, { margin: 1, width: 220, color: { dark: '#10141d', light: '#ffffff' } });
     setEnroll({ secret: r.secret, qr });
     f.set('code', '');
     setStep('scan');

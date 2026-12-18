@@ -7,47 +7,60 @@ import useSWR from 'swr';
 import { AnimatePresence, motion } from 'motion/react';
 import { useTranslations } from 'next-intl';
 import {
-  BadgeDollarSign, Banknote, Building2, ChevronDown, FileSignature, FolderKanban, History, LayoutDashboard, LogOut, Menu, Moon,
-  ArrowRight, ReceiptText, Search, Settings, Sun, UserCircle, Users, Wallet, X,
+  ArrowRight, Banknote, BarChart3, Bell, Building2, ChevronDown, ChevronRight, ClipboardCheck, Coins, FileSignature, FileText, FolderKanban, History,
+  KeyRound, Landmark, LayoutDashboard, LifeBuoy, ListChecks, LogOut, Menu, ReceiptText, Search, Settings, TrendingUp, UserCircle, Users, Wallet, X,
 } from 'lucide-react';
 import { canView, type Area } from '@lupa/core';
 import { api, qs } from '@/lib/api';
 import { usePrefs } from '@/lib/providers';
 import type { Me, ProjectRow } from '@/lib/types';
 import { Segmented, ease } from './ui';
-import { AppSky, SideSky } from './sky';
 import { DateInput } from './date-input';
-import { LensMark, Wordmark } from './coin';
+import { Brand } from './brand';
 
-const NAV: { group: 'general' | 'money' | 'control' | 'admin'; items: { href: string; area: Area; key: string; icon: typeof LayoutDashboard }[] }[] = [
+type NavKey =
+  | 'dashboard' | 'notifications' | 'clients' | 'opportunities' | 'quotes' | 'contracts' | 'projects' | 'tasks' | 'support' | 'licences'
+  | 'billing' | 'orders' | 'payments' | 'receivables' | 'costs' | 'treasury' | 'reports' | 'audit' | 'users' | 'settings';
+interface NavItem { href: string; key: NavKey; icon: typeof LayoutDashboard; area?: Area }
+
+/**
+ * The five groups of Lupa 4.0. Items without an `area` belong to a later milestone and stay
+ * hidden until their module ships (see _docs/implementation-plan-lupa-4.0.md).
+ */
+export const NAV: { group: 'general' | 'commercial' | 'operations' | 'finance' | 'admin'; items: NavItem[] }[] = [
   { group: 'general', items: [
-    { href: '/', area: 'dashboard', key: 'dashboard', icon: LayoutDashboard },
-    { href: '/projects', area: 'projects', key: 'projects', icon: FolderKanban },
-    { href: '/clients', area: 'clients', key: 'clients', icon: Building2 },
-    { href: '/contracts', area: 'contracts', key: 'contracts', icon: FileSignature },
+    { href: '/', key: 'dashboard', icon: LayoutDashboard, area: 'dashboard' },
+    { href: '/notifications', key: 'notifications', icon: Bell },
   ] },
-  { group: 'money', items: [
-    { href: '/billing', area: 'billing', key: 'billing', icon: ReceiptText },
-    { href: '/payments', area: 'payments', key: 'payments', icon: Banknote },
-    { href: '/costs', area: 'costs', key: 'costs', icon: Wallet },
-    { href: '/receivables', area: 'receivables', key: 'receivables', icon: BadgeDollarSign },
+  { group: 'commercial', items: [
+    { href: '/clients', key: 'clients', icon: Building2, area: 'clients' },
+    { href: '/opportunities', key: 'opportunities', icon: TrendingUp },
+    { href: '/quotes', key: 'quotes', icon: FileText },
+    { href: '/contracts', key: 'contracts', icon: FileSignature, area: 'contracts' },
+  ] },
+  { group: 'operations', items: [
+    { href: '/projects', key: 'projects', icon: FolderKanban, area: 'projects' },
+    { href: '/tasks', key: 'tasks', icon: ListChecks },
+    { href: '/support', key: 'support', icon: LifeBuoy },
+    { href: '/licences', key: 'licences', icon: KeyRound },
+  ] },
+  { group: 'finance', items: [
+    { href: '/billing', key: 'billing', icon: ReceiptText, area: 'billing' },
+    { href: '/orders', key: 'orders', icon: ClipboardCheck },
+    { href: '/payments', key: 'payments', icon: Banknote, area: 'payments' },
+    { href: '/receivables', key: 'receivables', icon: Coins, area: 'receivables' },
+    { href: '/costs', key: 'costs', icon: Wallet, area: 'costs' },
+    { href: '/treasury', key: 'treasury', icon: Landmark },
   ] },
   { group: 'admin', items: [
-    { href: '/audit', area: 'audit', key: 'audit', icon: History },
-    { href: '/users', area: 'users', key: 'users', icon: Users },
-    { href: '/settings', area: 'settings', key: 'settings', icon: Settings },
+    { href: '/reports', key: 'reports', icon: BarChart3 },
+    { href: '/audit', key: 'audit', icon: History, area: 'audit' },
+    { href: '/users', key: 'users', icon: Users, area: 'users' },
+    { href: '/settings', key: 'settings', icon: Settings, area: 'settings' },
   ] },
 ];
-
-/** Lupa's symbol: the "p" drawn as a gold magnifying glass (see coin.tsx). */
-export function LogoMark({ size = 30, live = false }: { size?: number; live?: boolean }) {
-  return <LensMark size={size} live={live} />;
-}
-
-/** The full Lupa wordmark; `light` for dark backgrounds such as the sidebar. */
-export function Logo({ light = true, size = 30 }: { light?: boolean; size?: number }) {
-  return <Wordmark size={size} light={light} />;
-}
+const visible = (role: Me['user']['role'], i: NavItem) => !!i.area && canView(role, i.area);
+const isOn = (path: string, href: string) => (href === '/' ? path === '/' : path === href || path.startsWith(href + '/'));
 
 const initials = (n: string) => n.split(/\s+/).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
 
@@ -55,28 +68,24 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?(): void }) {
   const t = useTranslations('nav');
   const tr = useTranslations('roles');
   const path = usePathname();
-  const active = (href: string) => (href === '/' ? path === '/' : path.startsWith(href));
   return (
     <nav aria-label={t('menu')} className="side">
-      <SideSky />
-      <div style={{ position: 'relative', padding: '4px 10px 28px' }}><span className="logo-day"><Logo light={false} /></span><span className="logo-night"><Logo /></span></div>
-      <div className="thin" style={{ position: 'relative', flex: 1, overflowY: 'auto', display: 'grid', alignContent: 'start', gap: 24 }}>
+      <Link href="/" onClick={onNavigate} className="side-brand plain" aria-label="Lupa"><Brand size={27} /></Link>
+      <div className="side-nav thin">
         {NAV.map((g) => {
-          const items = g.items.filter((i) => canView(me.user.role, i.area));
+          const items = g.items.filter((i) => visible(me.user.role, i));
           if (!items.length) return null;
           return (
             <div key={g.group}>
               <div className="side-group">{t(g.group)}</div>
-              <div style={{ display: 'grid', gap: 2 }}>
+              <div style={{ display: 'grid', gap: 1 }}>
                 {items.map((i) => {
-                  const on = active(i.href);
+                  const on = isOn(path, i.href);
                   const Icon = i.icon;
                   return (
                     <Link key={i.href} href={i.href} onClick={onNavigate} prefetch className={`side-link${on ? ' on' : ''}`} aria-current={on ? 'page' : undefined}>
-                      {on && <motion.span layoutId={onNavigate ? 'nav-pill-m' : 'nav-pill'} className="side-pill" transition={{ type: 'spring', stiffness: 420, damping: 36 }} />}
-                      <span className="side-ico">
-                        <span className="side-glyph"><Icon size={16} strokeWidth={on ? 2.1 : 1.8} /></span>
-                      </span>
+                      {on && <motion.span layoutId={onNavigate ? 'nav-pill-m' : 'nav-pill'} className="side-pill" transition={{ type: 'spring', stiffness: 520, damping: 42 }} />}
+                      <span className="side-ico"><Icon size={16} strokeWidth={on ? 2.1 : 1.8} /></span>
                       <span className="side-txt">{t(i.key)}</span>
                     </Link>
                   );
@@ -88,10 +97,11 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?(): void }) {
       </div>
       <Link href="/profile" onClick={onNavigate} className="side-me">
         <span className="side-avatar">{initials(me.user.name)}</span>
-        <span style={{ minWidth: 0 }}>
-          <span style={{ display: 'block', fontSize: 14, fontWeight: 600, color: 'var(--side-strong)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{me.user.name}</span>
+        <span style={{ minWidth: 0, flex: 1 }}>
+          <span style={{ display: 'block', fontSize: 12.5, fontWeight: 600, color: 'var(--side-strong)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{me.user.name}</span>
           <span className="side-role">{tr(me.user.role)}</span>
         </span>
+        <ChevronRight size={14} color="var(--side-mut)" />
       </Link>
     </nav>
   );
@@ -131,7 +141,7 @@ function SearchPalette({ open, onClose }: { open: boolean; onClose(): void }) {
       { title: t('suggested'), items: (projects ?? []).filter((p) => p.status === 'ACTIVE')
           .sort((a, b) => ({ HIGH: 0, MEDIUM: 1, LOW: 2 }[a.risk] - { HIGH: 0, MEDIUM: 1, LOW: 2 }[b.risk]) || Number(b.overdue ?? 0) - Number(a.overdue ?? 0))
           .slice(0, 4).map((p) => { const h: Hit = { type: 'project', id: p.id, title: p.name, sub: `${p.code} · ${p.clientName ?? ''}` }; return { key: 's' + p.id, title: p.name, sub: h.sub, badge: te('project'), href: hrefOf(h), hit: h }; }) },
-      { title: t('jumpTo'), items: NAV.flatMap((g) => g.items).filter((i) => me && canView(me.user.role, i.area) && ['billing', 'receivables', 'payments', 'contracts'].includes(i.key))
+      { title: t('jumpTo'), items: NAV.flatMap((g) => g.items).filter((i) => me && visible(me.user.role, i) && ['billing', 'receivables', 'payments', 'contracts'].includes(i.key))
           .map((i) => ({ key: 'n' + i.href, title: tn(i.key), sub: null, badge: '', href: i.href, icon: i.icon })) },
     ].filter((g) => g.items.length > 0);
   const flat = groups.flatMap((g) => g.items);
@@ -194,9 +204,19 @@ function SearchPalette({ open, onClose }: { open: boolean; onClose(): void }) {
 
 /* ───────── Top bar ───────── */
 
+/** The page name for the breadcrumb: the menu item that owns the current path. */
+function usePageName() {
+  const t = useTranslations('nav');
+  const path = usePathname();
+  if (path.startsWith('/profile')) return t('profile');
+  const item = NAV.flatMap((g) => g.items).filter((i) => isOn(path, i.href)).sort((a, b) => b.href.length - a.href.length)[0];
+  return item ? t(item.key) : '';
+}
+
 function TopBar({ me, onMenu, onSearch }: { me: Me; onMenu(): void; onSearch(): void }) {
   const t = useTranslations('common');
   const p = usePrefs();
+  const page = usePageName();
   const [menu, setMenu] = useState(false);
   const [scrolled, setScrolled] = useState(false);
   useEffect(() => {
@@ -206,36 +226,24 @@ function TopBar({ me, onMenu, onSearch }: { me: Me; onMenu(): void; onSearch(): 
     return () => window.removeEventListener('scroll', on);
   }, []);
   const router = useRouter();
-  // From the saved choice, not the page: the page only changes after this render, so reading it here lagged one click behind.
-  const dark = p.theme === 'dark' || (p.theme === 'system' && typeof window !== 'undefined' && window.matchMedia('(prefers-color-scheme: dark)').matches);
   const signOut = async () => {
     await api('/auth/sign-out', { method: 'POST' }).catch(() => {});
     router.replace('/login');
   };
   return (
     <div className={`topbar${scrolled ? ' scrolled' : ''}`}><div className="topbar-in">
-      <button className="btn btn-quiet btn-icon lg-hide" onClick={onMenu} aria-label="Menu"><Menu /></button>
-      <button onClick={onSearch} className="btn btn-ghost" style={{ justifyContent: 'flex-start', flex: '0 1 340px', color: 'var(--faint)', fontWeight: 400 }}>
-        <Search size={16} /><span className="sm-hide" style={{ flex: 1, textAlign: 'left' }}>{t('search')}</span>
-        <kbd className="sm-hide" style={{ fontSize: 11, border: '1px solid var(--line-2)', borderRadius: 6, padding: '1px 6px' }}>Ctrl K</kbd>
-      </button>
+      <button className="btn btn-quiet btn-icon lg-hide" onClick={onMenu} aria-label="Menu"><Menu size={18} /></button>
+      <div className="crumb sm-hide"><span>Lupa</span><ChevronRight size={13} /><b>{page}</b></div>
       <div style={{ flex: 1 }} />
-      <div className="topbar-tools">
-      <div className="sm-hide"><Segmented slide={false} size="sm" label={t('currency')} value={p.currency} onChange={p.setCurrency} options={[{ value: 'COP', label: 'COP' }, { value: 'USD', label: 'USD' }]} /></div>
-      <span className="tb-sep sm-hide" />
-      <span className="sm-hide"><DateInput required aria-label={t('cutoff')} title={t('cutoff')} value={p.cutoff} onChange={(e) => e.target.value && p.setCutoff(e.target.value)} style={{ width: 150, height: 38, fontSize: 13 }} /></span>
-      <span className="tb-sep sm-hide" />
-      <Segmented slide={false} size="sm" label={t('language')} value={p.locale} onChange={(l) => p.setLocale(l)} options={[{ value: 'es', label: 'ES' }, { value: 'en', label: 'EN' }]} />
-      <button className="btn btn-quiet btn-icon" aria-label={dark ? t('lightMode') : t('darkMode')} title={dark ? t('lightMode') : t('darkMode')} onClick={() => p.setTheme(dark ? 'light' : 'dark')}>
-        <AnimatePresence mode="wait" initial={false}>
-          <motion.span key={dark ? 'sun' : 'moon'} initial={{ rotate: -90, opacity: 0 }} animate={{ rotate: 0, opacity: 1 }} exit={{ rotate: 90, opacity: 0 }} transition={{ duration: 0.25 }} style={{ display: 'grid' }}>
-            {dark ? <Sun size={18} /> : <Moon size={18} />}
-          </motion.span>
-        </AnimatePresence>
+      <button onClick={onSearch} className="tb-search" aria-label={t('search')}>
+        <Search size={14} /><span className="sm-hide">{t('search')}</span><kbd className="sm-hide">Ctrl K</kbd>
       </button>
-      </div>
+      <span className="sm-hide"><Segmented slide={false} size="sm" label={t('currency')} value={p.currency} onChange={p.setCurrency} options={[{ value: 'COP', label: 'COP' }, { value: 'USD', label: 'USD' }]} /></span>
+      <span className="sm-hide"><DateInput required aria-label={t('cutoff')} title={t('cutoff')} value={p.cutoff} onChange={(e) => e.target.value && p.setCutoff(e.target.value)} style={{ width: 142, height: 34, fontSize: 12.5 }} /></span>
+      <Segmented slide={false} size="sm" label={t('language')} value={p.locale} onChange={(l) => p.setLocale(l)} options={[{ value: 'es', label: 'ES' }, { value: 'en', label: 'EN' }]} />
+      <span className="tb-sep sm-hide" />
       <div style={{ position: 'relative' }}>
-        <button className="btn btn-quiet" onClick={() => setMenu((m) => !m)} aria-expanded={menu} style={{ padding: '0 8px' }}>
+        <button className="btn btn-quiet" onClick={() => setMenu((m) => !m)} aria-expanded={menu} aria-label={t('profile')} style={{ padding: '0 4px', gap: 6 }}>
           <span className="tb-avatar">{initials(me.user.name)}</span>
           <ChevronDown size={14} />
         </button>
@@ -243,14 +251,14 @@ function TopBar({ me, onMenu, onSearch }: { me: Me; onMenu(): void; onSearch(): 
           {menu && (
             <>
               <div onClick={() => setMenu(false)} style={{ position: 'fixed', inset: 0 }} />
-              <motion.div initial={{ opacity: 0, y: -6, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.18, ease }}
-                className="card" style={{ position: 'absolute', right: 0, top: 48, width: 230, padding: 6, boxShadow: 'var(--shadow-lg)' }}>
-                <div style={{ padding: '10px 12px', borderBottom: '1px solid var(--line)', marginBottom: 4 }}>
-                  <div style={{ fontWeight: 600 }}>{me.user.name}</div>
-                  <div style={{ fontSize: 13, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{me.user.email}</div>
+              <motion.div initial={{ opacity: 0, y: -6, scale: 0.98 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: -4 }} transition={{ duration: 0.16, ease }}
+                className="card" style={{ position: 'absolute', right: 0, top: 44, width: 236, padding: 6, background: 'var(--raised)', boxShadow: 'var(--shadow-lg)' }}>
+                <div style={{ padding: '9px 10px', borderBottom: '1px solid var(--line)', marginBottom: 4 }}>
+                  <div style={{ fontWeight: 600, fontSize: 13 }}>{me.user.name}</div>
+                  <div style={{ fontSize: 12, color: 'var(--muted)', overflow: 'hidden', textOverflow: 'ellipsis' }}>{me.user.email}</div>
                 </div>
-                <Link href="/profile" onClick={() => setMenu(false)} className="btn btn-quiet" style={{ width: '100%', justifyContent: 'flex-start' }}><UserCircle size={16} />{t('profile')}</Link>
-                <button onClick={signOut} className="btn btn-quiet" style={{ width: '100%', justifyContent: 'flex-start', color: 'var(--berry)' }}><LogOut size={16} />{t('signOut')}</button>
+                <Link href="/profile" onClick={() => setMenu(false)} className="btn btn-quiet" style={{ width: '100%', justifyContent: 'flex-start' }}><UserCircle size={15} />{t('profile')}</Link>
+                <button onClick={signOut} className="btn btn-quiet" style={{ width: '100%', justifyContent: 'flex-start', color: 'var(--berry)' }}><LogOut size={15} />{t('signOut')}</button>
               </motion.div>
             </>
           )}
@@ -283,9 +291,9 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   if (!me) {
     return (
-      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--side)' }}>
+      <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--bg)' }}>
         <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.6, ease }}>
-          <motion.div animate={error ? {} : { opacity: [1, 0.55, 1] }} transition={{ duration: 1.6, repeat: Infinity }}><Logo size={44} /></motion.div>
+          <motion.div animate={error ? {} : { opacity: [1, 0.55, 1] }} transition={{ duration: 1.6, repeat: Infinity }}><Brand size={40} /></motion.div>
         </motion.div>
       </div>
     );
@@ -293,14 +301,13 @@ export function AppShell({ children }: { children: ReactNode }) {
 
   return (
     <div className="shell">
-      <AppSky />
       <aside className="shell-side"><Sidebar me={me} /></aside>
       <AnimatePresence>
         {drawer && (
           <div style={{ position: 'fixed', inset: 0, zIndex: 50 }} className="lg-hide">
-            <motion.div onClick={() => setDrawer(false)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={{ position: 'absolute', inset: 0, background: 'rgba(28,20,8,.42)' }} />
-            <motion.div initial={{ x: -300 }} animate={{ x: 0 }} exit={{ x: -300 }} transition={{ type: 'spring', stiffness: 360, damping: 36 }} style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: 280 }}>
-              <button onClick={() => setDrawer(false)} className="btn btn-quiet btn-icon" aria-label="Close" style={{ position: 'absolute', right: 8, top: 14, zIndex: 2, color: 'var(--side-ink)' }}><X /></button>
+            <motion.div onClick={() => setDrawer(false)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="modal-scrim" />
+            <motion.div initial={{ x: -300 }} animate={{ x: 0 }} exit={{ x: -300 }} transition={{ type: 'spring', stiffness: 360, damping: 36 }} style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: 264 }}>
+              <button onClick={() => setDrawer(false)} className="btn btn-quiet btn-icon" aria-label="Close" style={{ position: 'absolute', right: 8, top: 12, zIndex: 2, color: 'var(--side-ink)' }}><X /></button>
               <Sidebar me={me} onNavigate={() => setDrawer(false)} />
             </motion.div>
           </div>
@@ -309,7 +316,7 @@ export function AppShell({ children }: { children: ReactNode }) {
       <div className="shell-main">
         <TopBar me={me} onMenu={() => setDrawer(true)} onSearch={() => setSearch(true)} />
         <motion.main key={path} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22, ease }}
-          style={{ padding: 'clamp(20px, 3.2vw, 40px) clamp(16px, 3vw, 36px) 64px', maxWidth: 1320, margin: '0 auto', width: '100%' }}>
+          style={{ padding: 'clamp(18px, 2.6vw, 32px) clamp(16px, 2.6vw, 34px) 64px', maxWidth: 1480, margin: '0 auto', width: '100%' }}>
           {children}
         </motion.main>
       </div>

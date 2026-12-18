@@ -13,7 +13,7 @@ export const ease = [0.22, 1, 0.36, 1] as const;
 
 export function PageHeader({ title, sub, actions, back }: { title: ReactNode; sub?: ReactNode; actions?: ReactNode; back?: ReactNode }) {
   return (
-    <header style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 20, flexWrap: 'wrap', marginBottom: 28 }}>
+    <header style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 20, flexWrap: 'wrap', marginBottom: 22 }}>
       <div style={{ minWidth: 0 }}>
         {back}
         <h1 className="page">{title}</h1>
@@ -112,20 +112,14 @@ export function Progress({ value, tone: tn }: { value: number; tone?: 'berry' })
 export function Segmented<T extends string>({ value, options, onChange, size = 'md', label, slide = true }: { value: T; options: { value: T; label: ReactNode; count?: number }[]; onChange(v: T): void; size?: 'sm' | 'md'; label?: string; slide?: boolean }) {
   const id = useId();
   return (
-    <div role="radiogroup" aria-label={label} style={{ display: 'inline-flex', padding: 3, borderRadius: 12, background: 'var(--bg-2)', border: '1px solid var(--line)' }}>
+    <div role="radiogroup" aria-label={label} className="seg">
       {options.map((o) => {
         const on = o.value === value;
         return (
-          <button
-            key={o.value}
-            role="radio"
-            aria-checked={on}
-            onClick={() => onChange(o.value)}
-            style={{ position: 'relative', border: 0, background: 'transparent', cursor: 'pointer', height: size === 'sm' ? 30 : 36, padding: size === 'sm' ? '0 10px' : '0 14px', borderRadius: 9, font: 'inherit', fontSize: 13, fontWeight: 600, color: on ? 'var(--ink)' : 'var(--muted)', transition: 'color .25s' }}
-          >
-            {slide ? on && <motion.span layoutId={id} transition={{ type: 'spring', stiffness: 500, damping: 38 }} style={{ position: 'absolute', inset: 0, borderRadius: 9, background: 'var(--surface)', boxShadow: 'var(--shadow-sm)' }} />
+          <button key={o.value} type="button" role="radio" aria-checked={on} onClick={() => onChange(o.value)} className={`seg-btn${size === 'sm' ? ' sm' : ''}`}>
+            {slide ? on && <motion.span layoutId={id} className="seg-pill" transition={{ type: 'spring', stiffness: 520, damping: 40 }} />
               : <span className="seg-thumb" />}
-            <span style={{ position: 'relative', display: 'inline-flex', alignItems: 'center', gap: 7 }}>
+            <span className="seg-in">
               {o.label}
               {o.count !== undefined && <span className={`seg-count${on ? ' on' : ''}`}>{o.count}</span>}
             </span>
@@ -136,20 +130,21 @@ export function Segmented<T extends string>({ value, options, onChange, size = '
   );
 }
 
-/* ───────── Tabs with a sliding underline ───────── */
+/* ───────── Tabs: pill tabs with a gliding tint ───────── */
 
 export function Tabs<T extends string>({ value, tabs, onChange }: { value: T; tabs: { value: T; label: ReactNode; count?: number }[]; onChange(v: T): void }) {
   const id = useId();
   return (
-    <div role="tablist" className="thin" style={{ display: 'flex', gap: 4, boxShadow: 'inset 0 -1px 0 var(--line)', overflowX: 'auto', overflowY: 'hidden', marginBottom: 24 }}>
+    <div role="tablist" className="tabs thin">
       {tabs.map((t) => {
         const on = t.value === value;
         return (
-          <button key={t.value} role="tab" aria-selected={on} onClick={() => onChange(t.value)}
-            style={{ position: 'relative', flex: 'none', border: 0, background: 'transparent', cursor: 'pointer', padding: '12px 14px 14px', font: 'inherit', fontSize: 14, fontWeight: 600, color: on ? 'var(--ink)' : 'var(--muted)', transition: 'color .25s' }}>
-            {t.label}
-            {t.count !== undefined && <span style={{ marginLeft: 8, fontSize: 12, padding: '1px 7px', borderRadius: 99, background: on ? 'var(--teal-soft)' : 'var(--bg-2)', color: on ? 'var(--teal-ink)' : 'var(--muted)' }}>{t.count}</span>}
-            {on && <motion.span layoutId={id} transition={{ type: 'spring', stiffness: 480, damping: 36 }} style={{ position: 'absolute', left: 10, right: 10, bottom: 0, height: 2, borderRadius: 2, background: 'var(--teal)' }} />}
+          <button key={t.value} type="button" role="tab" aria-selected={on} onClick={() => onChange(t.value)} className="tab">
+            {on && <motion.span layoutId={id} className="tab-pill" transition={{ type: 'spring', stiffness: 520, damping: 40 }} />}
+            <span className="tab-in">
+              {t.label}
+              {t.count !== undefined && <span className={`seg-count${on ? ' on' : ''}`}>{t.count}</span>}
+            </span>
           </button>
         );
       })}
@@ -189,14 +184,14 @@ export function Drawer({ open, onClose, title, sub, children, footer, width = 52
             initial={{ opacity: 0, y: 18, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 10, scale: 0.98, transition: { duration: 0.16 } }}
             transition={{ type: 'spring', stiffness: 420, damping: 34 }}
             style={{ width: `min(${Math.max(width, 560)}px, calc(100vw - 32px))` }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, padding: '24px 26px 18px', borderBottom: '1px solid var(--line)' }}>
+            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, padding: '18px 22px 16px', borderBottom: '1px solid var(--line)' }}>
               <div>
-                <h2 className="serif" style={{ margin: 0, fontSize: 21, lineHeight: 1.25 }}>{title}</h2>
+                <h2 className="serif" style={{ margin: 0, fontSize: 18, lineHeight: 1.3 }}>{title}</h2>
                 {sub && <p className="sub" style={{ marginTop: 4 }}>{sub}</p>}
               </div>
               <button className="btn btn-quiet btn-icon" onClick={onClose} aria-label={t('close')}><X /></button>
             </div>
-            <div className="thin" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '22px 26px 26px' }}>{children}</div>
+            <div className="thin" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '20px 22px 22px' }}>{children}</div>
             {footer && <div className="modal-foot">{footer}</div>}
           </motion.section>
         </div>
@@ -216,10 +211,10 @@ export function Dialog({ open, onClose, title, children, footer }: { open: boole
     <AnimatePresence>
       {open && (
         <div style={{ position: 'fixed', inset: 0, zIndex: 70, display: 'grid', placeItems: 'center', padding: 16 }}>
-          <motion.div onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} style={{ position: 'absolute', inset: 0, background: 'rgba(28, 20, 8, 0.42)', backdropFilter: 'blur(3px)' }} />
+          <motion.div onClick={onClose} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="modal-scrim" />
           <motion.div role="dialog" aria-modal="true" initial={{ opacity: 0, scale: 0.96, y: 10 }} animate={{ opacity: 1, scale: 1, y: 0 }} exit={{ opacity: 0, scale: 0.98 }} transition={{ type: 'spring', stiffness: 420, damping: 34 }}
-            className="card" style={{ position: 'relative', width: 'min(460px, 100%)', padding: 26, boxShadow: 'var(--shadow-lg)' }}>
-            <h2 className="serif" style={{ margin: '0 0 12px', fontSize: 20 }}>{title}</h2>
+            className="modal" style={{ width: 'min(460px, 100%)', padding: 24 }}>
+            <h2 className="serif" style={{ margin: '0 0 10px', fontSize: 18 }}>{title}</h2>
             {children}
             {footer && <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 22 }}>{footer}</div>}
           </motion.div>
@@ -254,8 +249,8 @@ export function Grid({ children, cols = 2 }: { children: ReactNode; cols?: numbe
 
 export function Empty({ text, action }: { text: ReactNode; action?: ReactNode }) {
   return (
-    <div style={{ display: 'grid', placeItems: 'center', gap: 12, padding: '48px 20px', textAlign: 'center', color: 'var(--muted)' }}>
-      <span style={{ width: 52, height: 52, borderRadius: 16, display: 'grid', placeItems: 'center', background: 'var(--teal-soft)', color: 'var(--teal)' }}><Inbox size={22} /></span>
+    <div style={{ display: 'grid', placeItems: 'center', gap: 12, padding: '44px 20px', textAlign: 'center', color: 'var(--muted)', fontSize: 13.5 }}>
+      <span className="soon-ico"><Inbox size={22} /></span>
       <p style={{ margin: 0, maxWidth: 360 }}>{text}</p>
       {action}
     </div>
@@ -303,11 +298,11 @@ export function DataTable<T extends { id: string }>({ rows, cols, onRow, search,
   return (
     <div className="card" style={{ overflow: 'hidden' }}>
       {(search || toolbar) && (
-        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: '14px 16px', borderBottom: '1px solid var(--line)' }}>
+        <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: '12px 14px', borderBottom: '1px solid var(--line)' }}>
           {search && (
             <div style={{ position: 'relative', flex: '1 1 240px', maxWidth: 380 }}>
-              <Search size={16} style={{ position: 'absolute', left: 13, top: 14, color: 'var(--faint)' }} />
-              <input className="input" style={{ paddingLeft: 38, height: 44 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('search')} aria-label={t('search')} />
+              <Search size={15} style={{ position: 'absolute', left: 12, top: 11, color: 'var(--faint)' }} />
+              <input className="input" style={{ paddingLeft: 34, height: 37 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('search')} aria-label={t('search')} />
             </div>
           )}
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginLeft: 'auto' }}>{toolbar}</div>
@@ -373,7 +368,7 @@ function Pager({ page, total, size, onPage }: { page: number; total: number; siz
 
 export function Kv({ k, v }: { k: ReactNode; v: ReactNode }) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, padding: '10px 0', borderBottom: '1px solid var(--line)', fontSize: 14 }}>
+    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, padding: '9px 0', borderBottom: '1px solid var(--line)', fontSize: 13 }}>
       <span style={{ color: 'var(--muted)' }}>{k}</span>
       <span style={{ textAlign: 'right', fontWeight: 500 }}>{v}</span>
     </div>
@@ -381,7 +376,7 @@ export function Kv({ k, v }: { k: ReactNode; v: ReactNode }) {
 }
 
 export function Dot({ c }: { c: string }) {
-  return <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 3, background: c, flex: 'none' }} />;
+  return <span style={{ display: 'inline-block', width: 8, height: 8, borderRadius: 99, background: c, flex: 'none' }} />;
 }
 
 export function FormError({ text }: { text: string | null }) {
@@ -389,10 +384,42 @@ export function FormError({ text }: { text: string | null }) {
     <AnimatePresence initial={false}>
       {text && (
         <motion.p role="alert" initial={{ opacity: 0, height: 0 }} animate={{ opacity: 1, height: 'auto' }} exit={{ opacity: 0, height: 0 }}
-          style={{ margin: 0, padding: '10px 14px', borderRadius: 11, background: 'var(--berry-soft)', color: 'var(--berry)', fontSize: 14, fontWeight: 500 }}>
+          style={{ margin: 0, padding: '9px 12px', borderRadius: 8, background: 'var(--berry-soft)', color: 'var(--berry)', fontSize: 13, fontWeight: 500 }}>
           {text}
         </motion.p>
       )}
     </AnimatePresence>
   );
+}
+
+/* ───────── KPI card and progress indicators (design system V5) ───────── */
+
+export function KpiCard({ label, value, note, icon: Icon, main, children }: { label: ReactNode; value: ReactNode; note?: ReactNode; icon?: React.ComponentType<{ size?: number }>; main?: boolean; children?: ReactNode }) {
+  return (
+    <div className={`card card-pad kpi${main ? ' main' : ''}`} style={{ height: '100%', display: 'flex', flexDirection: 'column', gap: 8 }}>
+      <span style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10 }}>
+        <span className="kpi-k">{label}</span>
+        {Icon && <span className="kpi-ico"><Icon size={14} /></span>}
+      </span>
+      <span className="kpi-val">{value}</span>
+      {children}
+      {note && <span className="kpi-note" style={{ marginTop: 'auto' }}>{note}</span>}
+    </div>
+  );
+}
+
+/** A progress figure that opens its calculation. `value` null means there is no data to calculate it. */
+export function IndicatorButton({ value, empty, size = 'sm', over, onOpen, label }: { value: number | null; empty: ReactNode; size?: 'sm' | 'lg'; over?: boolean; onOpen?(): void; label?: string }) {
+  const text = value === null ? empty : `${Math.round(value * 10) / 10}%`;
+  return (
+    <button type="button" className={`ind-btn ${size}${value === null ? ' none' : ''}${over ? ' over' : ''}`} onClick={onOpen} aria-label={label} title={label}>
+      <span>{text}</span>{value !== null && <span className="ind-arrow" aria-hidden>↗</span>}
+    </button>
+  );
+}
+
+export function IndicatorTrack({ value, over }: { value: number | null; over?: boolean }) {
+  const [w, setW] = useState(0);
+  useEffect(() => { const r = requestAnimationFrame(() => setW(value === null ? 0 : Math.max(0, Math.min(100, value)))); return () => cancelAnimationFrame(r); }, [value]);
+  return <div className={`ind-track${over ? ' over' : ''}`}><i style={{ width: w + '%' }} /></div>;
 }
