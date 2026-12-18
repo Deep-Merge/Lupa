@@ -434,7 +434,7 @@ export class ProjectRecordsController {
     const parts = [
       sql`select ${projectId}::text`,
       ...(p.contractId ? [sql`select ${p.contractId}::text`] : []),
-      ...['tasks', 'deliverables', 'changes', 'risks', 'hours', 'instalments', 'bills', 'payments', 'expenses', 'documents'].map(idsOf),
+      ...['tasks', 'deliverables', 'changes', 'risks', 'hours', 'instalments', 'bills', 'payments', 'expenses', 'documents', 'orders', 'tickets', 'licences'].map(idsOf),
     ];
     const union = sql.join(parts, sql` union all `);
     const rows = await this.db.select({ a: auditLog, userName: users.name }).from(auditLog).leftJoin(users, eq(users.id, auditLog.userId))

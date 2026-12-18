@@ -105,3 +105,31 @@ export function AgingBars({ rows }: { rows: { label: string; value: number; text
     </div>
   );
 }
+
+/**
+ * Ring chart for a few parts (balance composition). Drawn with stroke-dasharray;
+ * it enters with opacity and rotation only.
+ */
+export function Donut({ parts, size = 168, stroke = 18, center }: { parts: { value: number; color: string; label: string }[]; size?: number; stroke?: number; center?: React.ReactNode }) {
+  const reduce = useReducedMotion();
+  const r = (size - stroke) / 2;
+  const c = 2 * Math.PI * r;
+  const total = parts.reduce((a, p) => a + Math.max(0, p.value), 0);
+  const gap = total > 0 && parts.filter((p) => p.value > 0).length > 1 ? 3 : 0;
+  let at = 0;
+  return (
+    <div style={{ position: 'relative', width: size, height: size, flex: 'none' }} role="img" aria-label={parts.map((p) => p.label).join(', ')}>
+      <motion.svg width={size} height={size} viewBox={`0 0 ${size} ${size}`} initial={reduce ? false : { opacity: 0, rotate: -40 }} animate={{ opacity: 1, rotate: 0 }} transition={{ duration: 0.9, ease }}>
+        <circle cx={size / 2} cy={size / 2} r={r} fill="none" stroke="var(--hero-track)" strokeWidth={stroke} />
+        {total > 0 && parts.map((p, i) => {
+          const len = (Math.max(0, p.value) / total) * c;
+          const seg = <circle key={i} cx={size / 2} cy={size / 2} r={r} fill="none" stroke={p.color} strokeWidth={stroke}
+            strokeDasharray={`${Math.max(0, len - gap)} ${c}`} strokeDashoffset={-at} transform={`rotate(-90 ${size / 2} ${size / 2})`} />;
+          at += len;
+          return len > 0 ? seg : null;
+        })}
+      </motion.svg>
+      {center && <div style={{ position: 'absolute', inset: 0, display: 'grid', placeItems: 'center', textAlign: 'center' }}>{center}</div>}
+    </div>
+  );
+}

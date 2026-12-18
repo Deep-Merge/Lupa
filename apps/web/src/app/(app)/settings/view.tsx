@@ -4,32 +4,34 @@ import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import useSWR from 'swr';
 import { useTranslations } from 'next-intl';
-import { Building2, FileSignature, FolderKanban, Pencil, Plus, Users } from 'lucide-react';
-import { checkTaxId, type Currency } from '@lupa/core';
+import { BellRing, Building2, FileSignature, FolderKanban, Mail, Pencil, Plus, Send, Trash2, Users } from 'lucide-react';
+import { ALERT_EVENTS, checkAlertRule, checkTaxId, type AlertEvent, type Currency } from '@lupa/core';
 import { api } from '@/lib/api';
 import { useForm } from '@/lib/form';
 import { useErrorText, useToast } from '@/lib/providers';
-import type { Company } from '@/lib/types';
+import type { AlertRuleRow, Company } from '@/lib/types';
+import { useAlertsRefresh } from '@/components/alerts';
 import { useMe } from '@/components/shell';
 import { useCompanies } from '@/components/company';
-import { Badge, DataTable, Drawer, ErrorState, Field, FormError, Grid, KpiCard, LoadingCards, PageHeader, Tabs } from '@/components/ui';
+import { Badge, DataTable, Dialog, Drawer, ErrorState, Field, FormError, Grid, KpiCard, LoadingCards, PageHeader, Tabs } from '@/components/ui';
 import { Select } from '@/components/select';
 
-type Tab = 'companies' | 'group';
+type Tab = 'companies' | 'group' | 'alerts';
 
 export default function SettingsPage() {
   const t = useTranslations('settings');
   const router = useRouter();
   const params = useSearchParams();
-  const tab: Tab = params.get('tab') === 'group' ? 'group' : 'companies';
-  const setTab = (v: Tab) => router.replace(v === 'companies' ? '/settings' : '/settings?tab=group', { scroll: false });
+  const q = params.get('tab');
+  const tab: Tab = q === 'group' || q === 'alerts' ? q : 'companies';
+  const setTab = (v: Tab) => router.replace(v === 'companies' ? '/settings' : `/settings?tab=${v}`, { scroll: false });
   return (
     <>
       <PageHeader title={t('title')} sub={t('subtitle')} />
       <div style={{ marginBottom: 18 }}>
-        <Tabs value={tab} onChange={setTab} tabs={[{ value: 'companies', label: t('companies') }, { value: 'group', label: t('group') }]} />
+        <Tabs value={tab} onChange={setTab} tabs={[{ value: 'companies', label: t('companies') }, { value: 'group', label: t('group') }, { value: 'alerts', label: t('alerts') }]} />
       </div>
-      {tab === 'companies' ? <CompaniesTab /> : <GroupTab />}
+      {tab === 'companies' ? <CompaniesTab /> : tab === 'group' ? <GroupTab /> : <AlertRulesTab />}
     </>
   );
 }
@@ -182,5 +184,110 @@ function GroupTab() {
       <FormError text={f.formError} />
       {!locked && <div style={{ display: 'flex', justifyContent: 'flex-end' }}><button className="btn btn-primary" disabled={f.busy}>{f.busy ? tc('saving') : tc('save')}</button></div>}
     </form>
+  );
+}
+
+/* ───────── Reglas globales de alertas ───────── */
+
+type RulesData = { rules: AlertRuleRow[]; digest: { enabled: boolean; hour: number } };
+
+function AlertRulesTab() {
+  const t = useTranslations('rules');
+  const tev = useTranslations('enums.alertEvent');
+  const tc = useTranslations('common');
+  const toast = useToast();
+  const errText = useErrorText();
+  const refresh = useAlertsRefresh();
+  const { data, error, mutate } = useSWR<RulesData>('/alert-rules');
+  const [editing, setEditing] = useState<AlertRuleRow | 'new' | null>(null);
+  const [sending, setSending] = useState(false);
+  const [del, setDel] = useState<AlertRuleRow | null>(null);
+  if (error) return <ErrorState onRetry={() => mutate()} />;
+  if (!data) return <LoadingCards n={3} />;
+  const done = () => { mutate(); refresh(); };
+  const toggle = async (r: AlertRuleRow) => {
+    try { await api(`/alert-rules/${r.id}`, { method: 'PATCH', body: { active: !r.active } }); toast(tc('saved')); done(); } catch (e) { toast(errText(e), 'error'); }
+  };
+  const remove = async (r: AlertRuleRow) => {
+    try { await api(`/alert-rules/${r.id}`, { method: 'DELETE' }); toast(t('deleted')); setDel(null); done(); } catch (e) { toast(errText(e), 'error'); }
+  };
+  const send = async () => {
+    setSending(true);
+    try { const r = await api<{ sent: number }>('/alert-rules/digest/send', { body: {} }); toast(t('sentN', { n: r.sent })); } catch (e) { toast(errText(e), 'error'); } finally { setSending(false); }
+  };
+  const active = data.rules.filter((r) => r.active).length;
+  return (
+    <>
+      <div className="grid-kpi" style={{ marginBottom: 18 }}>
+        <KpiCard main label={t('kpiRules')} value={data.rules.length} icon={BellRing} note={t('kpiActive', { n: active })} />
+        <KpiCard label={t('kpiDigest')} icon={Mail} value={<span style={{ fontSize: 17 }}>{data.digest.enabled ? t('digestOn') : t('digestOff')}</span>}
+          note={data.digest.enabled ? t('digestAt', { hour: `${String(data.digest.hour).padStart(2, '0')}:00` }) : t('digestHint')}>
+          {data.digest.enabled && <button className="btn btn-ghost btn-sm" style={{ marginTop: 10 }} disabled={sending} onClick={send}><Send size={14} />{t('sendNow')}</button>}
+        </KpiCard>
+      </div>
+      <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 12 }}>
+        <p className="sub" style={{ margin: 0 }}>{t('lead')}</p>
+        <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus size={16} />{t('new')}</button>
+      </div>
+      <DataTable<AlertRuleRow> rows={data.rules} onRow={setEditing} empty={t('empty')} pageSize={20}
+        cols={[
+          { key: 'name', label: t('name'), sort: (r) => r.name, render: (r) => <span style={{ fontWeight: 550, opacity: r.active ? 1 : 0.55 }}>{r.name}</span> },
+          { key: 'event', label: t('event'), sort: (r) => r.event, render: (r) => tev(r.event) },
+          { key: 'days', label: t('days'), align: 'r', sort: (r) => r.days, render: (r) => <span className="num">{r.days === 0 ? t('onDue') : t('daysBefore', { n: r.days })}</span> },
+          { key: 'active', label: tc('status'), render: (r) => <Badge value={r.active ? 'teal' : 'plain'} label={r.active ? t('on') : t('off')} /> },
+          { key: 'act', label: '', align: 'r', width: 190, render: (r) => (
+            <span style={{ display: 'inline-flex', gap: 6 }} onClick={(e) => e.stopPropagation()}>
+              <button className="btn btn-ghost btn-sm" onClick={() => toggle(r)}>{r.active ? t('turnOff') : t('turnOn')}</button>
+              <button className="btn btn-ghost btn-sm" aria-label={tc('edit')} onClick={() => setEditing(r)}><Pencil size={14} /></button>
+              <button className="btn btn-ghost btn-sm" aria-label={tc('delete')} onClick={() => setDel(r)}><Trash2 size={14} /></button>
+            </span>
+          ) },
+        ]} />
+      <p className="hint" style={{ marginTop: 12 }}>{t('note')}</p>
+      <RuleForm value={editing} onClose={() => setEditing(null)} onDone={done} />
+      <Dialog open={!!del} onClose={() => setDel(null)} title={t('deleteT')}
+        footer={<><button className="btn btn-ghost" onClick={() => setDel(null)}>{tc('cancel')}</button><button className="btn btn-danger" onClick={() => del && remove(del)}><Trash2 size={15} />{tc('delete')}</button></>}>
+        <p style={{ margin: 0 }}>{t('deleteAsk', { name: del?.name ?? '' })}</p>
+      </Dialog>
+    </>
+  );
+}
+
+function RuleForm({ value, onClose, onDone }: { value: AlertRuleRow | 'new' | null; onClose(): void; onDone(): void }) {
+  const t = useTranslations('rules');
+  const tev = useTranslations('enums.alertEvent');
+  const tc = useTranslations('common');
+  const te = useTranslations('errors');
+  const edit = value && value !== 'new' ? value : null;
+  const blank = () => ({ name: edit?.name ?? '', event: (edit?.event ?? 'RECEIVABLES') as AlertEvent, days: String(edit?.days ?? 0), active: edit?.active ?? true });
+  const f = useForm(blank());
+  const [key, setKey] = useState<string | null>(null);
+  const k = value === 'new' ? 'new' : edit?.id ?? null;
+  if (k !== key) { setKey(k); f.setValues(blank()); f.setFormError(null); }
+  const v = f.values;
+  return (
+    <Drawer open={!!value} onClose={onClose} title={edit ? edit.name : t('new')} sub={t('formSub')}
+      footer={<><button type="button" className="btn btn-ghost" onClick={onClose}>{tc('cancel')}</button><button className="btn btn-primary" form="rule" disabled={f.busy}>{f.busy ? tc('saving') : tc('save')}</button></>}>
+      <form id="rule" style={{ display: 'grid', gap: 16 }} onSubmit={async (e) => {
+        e.preventDefault();
+        const days = Number(v.days);
+        const rule = checkAlertRule({ name: v.name, days });
+        if (rule) { f.setFormError(te(rule)); return; }
+        const body = { name: v.name, event: v.event, days, active: v.active };
+        const ok = await f.submit(() => api(edit ? `/alert-rules/${edit.id}` : '/alert-rules', { method: edit ? 'PATCH' : 'POST', body }), edit ? tc('saved') : tc('created'));
+        if (ok) { onDone(); onClose(); }
+      }}>
+        <Field label={t('name')} error={f.errors.name}><input className="input" required minLength={3} value={v.name} onChange={(e) => f.set('name', e.target.value)} /></Field>
+        <Grid>
+          <Field label={t('event')}><Select value={v.event} onChange={(e) => f.set('event', e.target.value as AlertEvent)}>{ALERT_EVENTS.map((x) => <option key={x} value={x}>{tev(x)}</option>)}</Select></Field>
+          <Field label={t('days')} hint={t('daysHint')} error={f.errors.days}><input className="input num" inputMode="numeric" value={v.days} onChange={(e) => f.set('days', e.target.value.replace(/\D/g, ''))} /></Field>
+        </Grid>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 10, fontSize: 14 }}>
+          <input type="checkbox" checked={v.active} onChange={(e) => f.set('active', e.target.checked)} />{t('activeLabel')}
+        </label>
+        <p className="hint" style={{ margin: 0 }}>{t(`eventHint.${v.event}`)}</p>
+        <FormError text={f.formError} />
+      </form>
+    </Drawer>
   );
 }

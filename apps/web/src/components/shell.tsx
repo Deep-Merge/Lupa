@@ -31,7 +31,7 @@ interface NavItem { href: string; key: NavKey; icon: typeof LayoutDashboard; are
 export const NAV: { group: 'general' | 'commercial' | 'operations' | 'finance' | 'admin'; items: NavItem[] }[] = [
   { group: 'general', items: [
     { href: '/', key: 'dashboard', icon: LayoutDashboard, area: 'dashboard' },
-    { href: '/notifications', key: 'notifications', icon: Bell },
+    { href: '/notifications', key: 'notifications', icon: Bell, area: 'notifications' },
   ] },
   { group: 'commercial', items: [
     { href: '/clients', key: 'clients', icon: Building2, area: 'clients' },
@@ -42,8 +42,8 @@ export const NAV: { group: 'general' | 'commercial' | 'operations' | 'finance' |
   { group: 'operations', items: [
     { href: '/projects', key: 'projects', icon: FolderKanban, area: 'projects' },
     { href: '/tasks', key: 'tasks', icon: ListChecks, area: 'tasks' },
-    { href: '/support', key: 'support', icon: LifeBuoy },
-    { href: '/licences', key: 'licences', icon: KeyRound },
+    { href: '/support', key: 'support', icon: LifeBuoy, area: 'support' },
+    { href: '/licences', key: 'licences', icon: KeyRound, area: 'licences' },
   ] },
   { group: 'finance', items: [
     { href: '/billing', key: 'billing', icon: ReceiptText, area: 'billing' },
@@ -54,7 +54,7 @@ export const NAV: { group: 'general' | 'commercial' | 'operations' | 'finance' |
     { href: '/treasury', key: 'treasury', icon: Landmark, area: 'treasury' },
   ] },
   { group: 'admin', items: [
-    { href: '/reports', key: 'reports', icon: BarChart3 },
+    { href: '/reports', key: 'reports', icon: BarChart3, area: 'reports' },
     { href: '/audit', key: 'audit', icon: History, area: 'audit' },
     { href: '/users', key: 'users', icon: Users, area: 'users' },
     { href: '/settings', key: 'settings', icon: Settings, area: 'settings' },
@@ -69,6 +69,9 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?(): void }) {
   const t = useTranslations('nav');
   const tr = useTranslations('roles');
   const path = usePathname();
+  const { cutoff } = usePrefs();
+  // Unread alerts at the cut-off: refreshed every minute and after any read-state change.
+  const { data: count } = useSWR<{ unread: number }>(canView(me.user.role, 'notifications') ? `/notifications/count${qs({ cutoff })}` : null, { refreshInterval: 60_000 });
   return (
     <nav aria-label={t('menu')} className="side">
       <Link href="/" onClick={onNavigate} className="side-brand plain" aria-label="Lupa"><Brand size={27} /></Link>
@@ -88,6 +91,7 @@ function Sidebar({ me, onNavigate }: { me: Me; onNavigate?(): void }) {
                       {on && <motion.span layoutId={onNavigate ? 'nav-pill-m' : 'nav-pill'} className="side-pill" transition={{ type: 'spring', stiffness: 520, damping: 42 }} />}
                       <span className="side-ico"><Icon size={16} strokeWidth={on ? 2.1 : 1.8} /></span>
                       <span className="side-txt">{t(i.key)}</span>
+                      {i.key === 'notifications' && !!count?.unread && <span className="side-count" aria-label={t('unreadN', { n: count.unread })}>{count.unread > 99 ? '99+' : count.unread}</span>}
                     </Link>
                   );
                 })}

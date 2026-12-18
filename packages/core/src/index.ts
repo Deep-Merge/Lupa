@@ -6,3 +6,4 @@ export * from './sales.js';
 export * from './ops.js';
 export * from './billing.js';
 export * from './orders.js';
+export * from './service.js';

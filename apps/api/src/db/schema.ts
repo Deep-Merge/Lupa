@@ -42,6 +42,12 @@ export const changeStatus = pgEnum('change_status', ['ANALYSIS', 'QUOTED', 'APPR
 export const changeBilling = pgEnum('change_billing', ['UNBILLED', 'BILLED', 'PAID', 'NO_COST']);
 export const hourStatus = pgEnum('hour_status', ['PENDING', 'APPROVED', 'REJECTED']);
 export const riskStatus = pgEnum('risk_status', ['OPEN', 'MITIGATING', 'CLOSED']);
+export const ticketType = pgEnum('ticket_type', ['CORRECTIVE', 'PREVENTIVE', 'EVOLUTIVE', 'QUERY']);
+export const ticketStatus = pgEnum('ticket_status', ['NEW', 'IN_PROGRESS', 'WAITING_CLIENT', 'RESOLVED', 'CLOSED', 'REOPENED']);
+export const licencePeriod = pgEnum('licence_period', ['MONTHLY', 'QUARTERLY', 'ANNUAL', 'ONE_TIME']);
+export const licenceRenewal = pgEnum('licence_renewal', ['MANUAL', 'PLANNED', 'NON_RENEWABLE']);
+export const licenceStatus = pgEnum('licence_status', ['ACTIVE', 'SUSPENDED', 'EXPIRED', 'CANCELLED']);
+export const alertEvent = pgEnum('alert_event', ['RECEIVABLES', 'TASKS', 'LICENCES', 'ORDERS', 'COMMITMENTS']);
 
 /* ---------- People and access ---------- */
 
@@ -382,6 +388,64 @@ export const risks = pgTable('risks', {
   plan: text('plan'),
   createdAt: created(),
 }, (t) => [index('risks_project_idx').on(t.projectId)]);
+
+/* ---------- Service (M6) ---------- */
+
+/** Support and maintenance tickets. SLA hours are reference values; there is no working-day calendar. */
+export const tickets = pgTable('tickets', {
+  id: id(),
+  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  number: text('number').notNull(),
+  subject: text('subject').notNull(),
+  type: ticketType('type').notNull().default('CORRECTIVE'),
+  priority: taskPriority('priority').notNull().default('MEDIUM'),
+  status: ticketStatus('status').notNull().default('NEW'),
+  ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'set null' }),
+  openedAt: day('opened_at').notNull(),
+  targetDate: day('target_date'),
+  slaResponseHours: integer('sla_response_hours').notNull().default(4),
+  slaResolutionHours: integer('sla_resolution_hours').notNull().default(24),
+  detail: text('detail'),
+  solution: text('solution'),
+  resolvedAt: day('resolved_at'),
+  createdBy: uuid('created_by').references(() => users.id, { onDelete: 'set null' }),
+  createdAt: created(),
+}, (t) => [index('tickets_project_idx').on(t.projectId)]);
+
+/** Licences and renewals sold or managed for a project. */
+export const licences = pgTable('licences', {
+  id: id(),
+  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  product: text('product').notNull(),
+  provider: text('provider'),
+  startDate: day('start_date').notNull(),
+  endDate: day('end_date').notNull(),
+  currency: currency('currency').notNull(),
+  price: numeric('price', { precision: 18, scale: 2 }).notNull().default('0'),
+  period: licencePeriod('period').notNull().default('ANNUAL'),
+  renewal: licenceRenewal('renewal').notNull().default('MANUAL'),
+  status: licenceStatus('status').notNull().default('ACTIVE'),
+  ownerId: uuid('owner_id').references(() => users.id, { onDelete: 'set null' }),
+  notes: text('notes'),
+  createdAt: created(),
+}, (t) => [index('licences_project_idx').on(t.projectId)]);
+
+/** Global alert rules ("Reglas globales de alertas"): which events raise alerts, and how many days ahead. */
+export const alertRules = pgTable('alert_rules', {
+  id: id(),
+  name: text('name').notNull(),
+  event: alertEvent('event').notNull(),
+  days: integer('days').notNull().default(0),
+  active: boolean('active').notNull().default(true),
+  createdAt: created(),
+});
+
+/** Read state per user. Alerts are computed live; their key (kind:record) is what is marked read. */
+export const notificationReads = pgTable('notification_reads', {
+  userId: uuid('user_id').notNull().references(() => users.id, { onDelete: 'cascade' }),
+  key: text('key').notNull(),
+  readAt: timestamp('read_at', { withTimezone: true }).notNull().defaultNow(),
+}, (t) => [primaryKey({ columns: [t.userId, t.key] })]);
 
 /** People the projects pay (not necessarily app users). */
 export const teamMembers = pgTable('team_members', {

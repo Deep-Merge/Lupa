@@ -8,6 +8,7 @@ import { drizzle } from 'drizzle-orm/node-postgres';
 import { AuthModule } from './auth/auth.module.js';
 import { CommonModule } from './common/common.js';
 import { LedgerService } from './common/ledger.js';
+import { AlertsService } from './common/alerts.js';
 import { ClientsModule } from './modules/clients.module.js';
 import { ProjectsModule } from './modules/projects.module.js';
 import { BillingModule } from './modules/billing.module.js';
@@ -18,6 +19,11 @@ import { AdminModule } from './modules/admin.module.js';
 import { SalesModule } from './modules/sales.module.js';
 import { OpsModule } from './modules/ops.module.js';
 import { OrdersModule } from './modules/orders.module.js';
+import { ServiceModule } from './modules/service.module.js';
+import { NotificationsModule } from './modules/notifications.module.js';
+import { ReportsModule } from './modules/reports.module.js';
+import { ScheduleModule } from '@nestjs/schedule';
+import { LogMailTransport, MailModule, SmtpTransport } from '@nestjs/mail';
 
 @Controller()
 class HealthController {
@@ -28,7 +34,7 @@ class HealthController {
   }
 }
 
-@Module({ providers: [LedgerService], exports: [LedgerService] })
+@Module({ providers: [LedgerService, AlertsService], exports: [LedgerService, AlertsService] })
 class LedgerModule {}
 
 @Module({
@@ -56,6 +62,18 @@ class LedgerModule {}
         refreshToken: false,
       }),
     }),
+    ScheduleModule.forRoot(),
+    // The daily digest sends through SMTP when SMTP_URL is set; otherwise mail is only logged (and the digest is off).
+    MailModule.forRootAsync({
+      inject: [ConfigService],
+      useFactory: (config: ConfigService) => {
+        const url = config.get<string>('SMTP_URL');
+        return {
+          transport: url ? new SmtpTransport({ url }) : new LogMailTransport({ body: false }),
+          from: config.get<string>('SMTP_FROM') ?? 'Lupa <no-reply@lupa.local>',
+        };
+      },
+    }),
     CommonModule,
     { module: LedgerModule, global: true },
     AuthModule,
@@ -67,7 +85,7 @@ class LedgerModule {}
     DocumentsModule,
     AdminModule,
     SalesModule,
-    OpsModule, OrdersModule,
+    OpsModule, OrdersModule, ServiceModule, NotificationsModule, ReportsModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

@@ -1,124 +1,193 @@
-import { Controller, Get, Module, Param, Query, Res, StreamableFile } from '@nestjs/common';
+import { Controller, Get, Module, Param, Query, Res } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { CurrentUser } from '@nestjs/authentication';
-import { and, desc, eq, ilike, inArray, lt, or, sql } from 'drizzle-orm';
+import { and, desc, eq, ilike, inArray, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import {
-  commitmentState, agingBucket, balance, daysBetween, instalmentState, metrics, monthlyFlow, seesMoney, type CompanyScope, type Currency, type Locale,
+  D, commitmentState, agingBucket, balance, cashMargin, daysBetween, effective, instalmentState, isIssued, metrics, monthlyFlow, plannedMargin, seesMoney,
+  type CompanyScope, type Currency, type Locale,
 } from '@lupa/core';
-import { auditLog, bills, clients, commitments, companies, contracts, documents, expenses, payments, projects, users } from '../db/schema.js';
+import { auditLog, bills, clients, commitments, companies, contracts, expenses, payments, projects, tasks, users } from '../db/schema.js';
+import { AlertsService } from '../common/alerts.js';
+import { loadIndicators } from './ops.module.js';
 import { Area, InScope, type AuthUser, type Db, inScope, notFound, todayBogota } from '../common/common.js';
 import { LedgerService, hideMoney } from '../common/ledger.js';
+import { csvFile, type Cell, type CsvRes } from '../common/csv.js';
 
-const addDays = (d: string, n: number) => {
-  const t = new Date(d + 'T00:00:00Z');
-  t.setUTCDate(t.getUTCDate() + n);
-  return t.toISOString().slice(0, 10);
-};
-
-export interface Alert {
-  kind: 'overdue' | 'dueSoon' | 'toBill' | 'missingDoc' | 'billObserved';
-  severity: 'high' | 'medium' | 'low';
-  projectId: string;
-  projectName: string;
-  refId: string;
-  label: string;
-  date: string | null;
-  amount?: string;
-  currency?: Currency;
-  days?: number;
-}
+type Ledger = Awaited<ReturnType<LedgerService['load']>>;
+export const DASH_KPIS = ['receivable', 'toBill', 'received', 'paid', 'cash', 'cashMargin'] as const;
+type Kpi = (typeof DASH_KPIS)[number];
 
 @Controller()
 export class InsightsController {
-  constructor(@InjectDrizzle() private readonly db: Db, private readonly ledger: LedgerService) {}
+  constructor(@InjectDrizzle() private readonly db: Db, private readonly ledger: LedgerService, private readonly alertsSvc: AlertsService) {}
 
-  /** Alerts are computed live from the data, so they are never stale. */
-  async alerts(u: AuthUser, scope: CompanyScope, cutoff: string): Promise<Alert[]> {
+  /** The same numbers the modules show: metrics() of the ledger at the cut-off, in one currency. */
+  private async ledgerFor(u: AuthUser, scope: CompanyScope, currency: Currency, clientId?: string) {
     const visible = await this.ledger.visibleProjectIds(u);
-    const l = await this.ledger.load({ projectIds: visible ?? undefined, companies: scope });
-    const name = (id: string) => l.projectRows.find((p) => p.id === id)?.name ?? '';
-    const cur = (id: string) => l.projectRows.find((p) => p.id === id)?.currency;
-    const out: Alert[] = [];
-    if (seesMoney(u.role)) {
-      for (const i of l.instalments) {
-        const st = instalmentState(i, l.payments, cutoff);
-        const bal = balance(i, l.payments, cutoff).toFixed(2);
-        if (st === 'OVERDUE') out.push({ kind: 'overdue', severity: 'high', projectId: i.projectId, projectName: name(i.projectId), refId: i.id, label: i.name, date: i.dueDate, amount: bal, currency: cur(i.projectId), days: daysBetween(i.dueDate, cutoff) });
-        else if ((st === 'ISSUED' || st === 'PARTIAL') && i.dueDate <= addDays(cutoff, 15)) out.push({ kind: 'dueSoon', severity: 'medium', projectId: i.projectId, projectName: name(i.projectId), refId: i.id, label: i.name, date: i.dueDate, amount: bal, currency: cur(i.projectId), days: daysBetween(cutoff, i.dueDate) });
-        else if (i.status === 'PLANNED' && i.issueDate <= addDays(cutoff, 7)) out.push({ kind: 'toBill', severity: 'low', projectId: i.projectId, projectName: name(i.projectId), refId: i.id, label: i.name, date: i.issueDate, amount: i.amount, currency: cur(i.projectId) });
-      }
-      const ids = l.projectRows.map((p) => p.id);
-      if (ids.length) {
-        const observed = await this.db.select().from(bills).where(and(inArray(bills.projectId, ids), eq(bills.status, 'OBSERVED')));
-        for (const b of observed) out.push({ kind: 'billObserved', severity: 'high', projectId: b.projectId, projectName: name(b.projectId), refId: b.id, label: b.number, date: b.filedAt });
-      }
-    }
-    const ids = l.projectRows.map((p) => p.id);
-    if (ids.length) {
-      const missing = await this.db.select().from(documents).where(and(inArray(documents.projectId, ids), eq(documents.required, true), eq(documents.currentVersion, 0)));
-      for (const d of missing) out.push({ kind: 'missingDoc', severity: d.dueDate && d.dueDate < cutoff ? 'high' : 'medium', projectId: d.projectId, projectName: name(d.projectId), refId: d.id, label: d.name, date: d.dueDate });
-    }
-    const rank = { high: 0, medium: 1, low: 2 };
-    return out.sort((a, b) => rank[a.severity] - rank[b.severity] || (a.date ?? '').localeCompare(b.date ?? ''));
+    return this.ledger.load({ currency, clientId: clientId || undefined, projectIds: visible ?? undefined, companies: scope });
+  }
+
+  /** One row per company in scope: the dashboard's company table and its export. */
+  private async companyRows(l: Ledger, scope: CompanyScope, cutoff: string) {
+    const cos = (await this.db.select({ id: companies.id, name: companies.name, shortName: companies.shortName }).from(companies).orderBy(companies.name))
+      .filter((c) => scope === null || scope.includes(c.id));
+    return cos.map((c) => {
+      const ps = l.projectRows.filter((p) => p.companyId === c.id);
+      const m = metrics({ projects: ps, instalments: l.instalments, payments: l.payments, expenses: l.expenses }, cutoff);
+      return {
+        ...c, projects: ps.filter((p) => p.status !== 'CLOSED').length,
+        contracted: m.contracted, receivable: m.receivable, overdue: m.overdue, toBill: m.toBill, received: m.received, paid: m.paidOut, cash: m.cash,
+        cashMargin: cashMargin(m.cash, m.received), plannedMargin: plannedMargin(m.contracted, m.costBudget),
+      };
+    });
   }
 
   @Area('dashboard')
   @Get('dashboard')
-  async dashboard(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Query('currency') currency: Currency = 'COP', @Query('cutoff') cutoffQ?: string, @Query('clientId') clientId?: string) {
+  async dashboard(
+    @CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Query('currency') currency: Currency = 'COP', @Query('cutoff') cutoffQ?: string,
+    @Query('clientId') clientId?: string, @Query('months') monthsQ?: string,
+  ) {
     const cutoff = cutoffQ ?? todayBogota();
-    const visible = await this.ledger.visibleProjectIds(u);
-    const l = await this.ledger.load({ currency, clientId: clientId || undefined, projectIds: visible ?? undefined, companies: scope });
-    const names = await this.db.select({ id: clients.id, name: clients.name }).from(clients).where(inScope(clients.companyId, scope));
-    const projectsOut = l.projectRows
-      .filter((p) => p.status !== 'CLOSED')
+    const money = seesMoney(u.role);
+    const months = monthsQ === '3' ? 3 : 6;
+    const l = await this.ledgerFor(u, scope, currency, clientId);
+    const names = new Map((await this.db.select({ id: clients.id, name: clients.name }).from(clients).where(inScope(clients.companyId, scope))).map((c) => [c.id, c.name]));
+    const ind = await loadIndicators(this.db, l, cutoff, money);
+    const live = l.projectRows.filter((p) => p.status !== 'CLOSED');
+    const projectsOut = live
       .map((p) => {
         const m = metrics({ projects: [p], instalments: l.instalments, payments: l.payments, expenses: l.expenses }, cutoff);
         return hideMoney({
-          id: p.id, companyId: p.companyId, code: p.code, name: p.name, clientName: names.find((c) => c.id === p.clientId)?.name ?? '', progress: p.progress, risk: p.risk, status: p.status,
-          amount: p.amount, received: m.received, receivable: m.receivable, overdue: m.overdue,
+          id: p.id, companyId: p.companyId, code: p.code, name: p.name, clientName: names.get(p.clientId) ?? '', progress: p.progress, risk: p.risk, status: p.status,
+          amount: p.amount, received: m.received, receivable: m.receivable, overdue: m.overdue, toBill: m.toBill,
           collected: Number(p.amount) > 0 ? Math.round((Number(m.applied) / Number(p.amount)) * 100) : 0,
+          indicators: ind.get(p.id) ?? null,
         }, u);
       })
       .sort((a, b) => Number(b.amount ?? 0) - Number(a.amount ?? 0));
 
-    const upcoming = seesMoney(u.role)
+    // Próximos cobros: the next issued bills with a balance, by due date.
+    const ids = l.projectRows.map((p) => p.id);
+    const billRows = money && ids.length ? await this.db.select({ id: bills.id, instalmentId: bills.instalmentId, number: bills.number }).from(bills).where(and(inArray(bills.projectId, ids), ne(bills.status, 'CANCELLED'), ne(bills.status, 'DRAFT'))) : [];
+    const upcoming = money
       ? l.instalments
-          .filter((i) => i.status !== 'CANCELLED' && ['ISSUED', 'PARTIAL', 'PLANNED', 'OVERDUE'].includes(instalmentState(i, l.payments, cutoff)))
-          .map((i) => ({ id: i.id, name: i.name, projectId: i.projectId, projectName: l.projectRows.find((p) => p.id === i.projectId)?.name ?? '', dueDate: i.dueDate, state: instalmentState(i, l.payments, cutoff), balance: balance(i, l.payments, cutoff).toFixed(2) }))
+          .filter((i) => ['ISSUED', 'PARTIAL', 'OVERDUE'].includes(instalmentState(i, l.payments, cutoff)))
+          .map((i) => {
+            const b = billRows.find((x) => x.instalmentId === i.id);
+            return { id: i.id, name: i.name, billId: b?.id ?? null, billNumber: b?.number ?? null, projectId: i.projectId, projectName: l.projectRows.find((p) => p.id === i.projectId)?.name ?? '', dueDate: i.dueDate, state: instalmentState(i, l.payments, cutoff), balance: balance(i, l.payments, cutoff).toFixed(2) };
+          })
           .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
           .slice(0, 6)
       : [];
 
     const counts = { USD: 0, COP: 0 } as Record<Currency, number>;
-    const allRows = await this.ledger.load({ projectIds: visible ?? undefined, companies: scope });
-    for (const p of allRows.projectRows) counts[p.currency]++;
+    for (const p of (await this.ledger.load({ projectIds: (await this.ledger.visibleProjectIds(u)) ?? undefined, companies: scope })).projectRows) counts[p.currency]++;
+    const byCompany = money && (scope === null || scope.length > 1) ? await this.companyRows(l, scope, cutoff) : [];
 
-    // "All companies": one consolidated row per company, in the selected currency.
-    const byCompany = seesMoney(u.role) && (scope === null || scope.length > 1)
-      ? (await this.db.select({ id: companies.id, name: companies.name, shortName: companies.shortName }).from(companies).orderBy(companies.name))
-          .map((c) => {
-            const ps = l.projectRows.filter((p) => p.companyId === c.id);
-            const m = metrics({ projects: ps, instalments: l.instalments, payments: l.payments, expenses: l.expenses }, cutoff);
-            return { ...c, projects: ps.filter((p) => p.status !== 'CLOSED').length, contracted: m.contracted, received: m.received, receivable: m.receivable, overdue: m.overdue };
-          })
-      : [];
-
+    const alerts = await this.alertsSvc.forUser(u, scope, cutoff);
+    const overdueTasks = ids.length
+      ? (await this.db.select({ id: tasks.id, ownerId: tasks.ownerId }).from(tasks).where(and(inArray(tasks.projectId, ids), notInArray(tasks.status, ['DONE', 'CANCELLED']), lt(tasks.dueDate, cutoff))))
+          .filter((t) => u.role !== 'COLLABORATOR' || t.ownerId === u.id).length
+      : 0;
+    const m = money ? metrics(l, cutoff) : null;
     return {
-      currency, cutoff, clientId: clientId ?? null,
+      currency, cutoff, clientId: clientId ?? null, months,
       currencies: counts,
-      metrics: seesMoney(u.role) ? metrics(l, cutoff) : null,
-      flow: seesMoney(u.role) ? monthlyFlow(l, cutoff, 6) : [],
+      metrics: m,
+      kpis: m ? { receivable: m.receivable, toBill: m.toBill, received: m.received, paid: m.paidOut, cash: m.cash, cashMargin: cashMargin(m.cash, m.received) } : null,
+      flow: money ? monthlyFlow(l, cutoff, months) : [],
       projects: projectsOut,
       upcoming,
       byCompany,
-      alerts: (await this.alerts(u, scope, cutoff)).slice(0, 8),
+      alerts: alerts.slice(0, 8),
+      alertCount: alerts.length,
+      second: {
+        activeProjects: live.filter((p) => p.status === 'ACTIVE').length,
+        overdueTasks,
+        plannedMargin: m ? plannedMargin(m.contracted, m.costBudget) : null,
+        unread: alerts.filter((a) => !a.read).length,
+      },
     };
+  }
+
+  /** "Detalle financiero": the formula and the rows behind one KPI card. */
+  @Area('dashboard')
+  @Get('dashboard/detail/:kpi')
+  async detail(
+    @CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('kpi') kpi: string, @Query('currency') currency: Currency = 'COP',
+    @Query('cutoff') cutoffQ?: string, @Query('clientId') clientId?: string,
+  ) {
+    if (!DASH_KPIS.includes(kpi as Kpi) || !seesMoney(u.role)) throw notFound();
+    const cutoff = cutoffQ ?? todayBogota();
+    const l = await this.ledgerFor(u, scope, currency, clientId);
+    const m = metrics(l, cutoff);
+    const proj = new Map(l.projectRows.map((p) => [p.id, p]));
+    const pname = (id: string) => proj.get(id)?.name ?? '';
+    const eff = l.payments.filter((p) => effective(p, cutoff));
+    type Row = { id: string; label: string; sub: string; date: string | null; amount: string; projectId: string; href: string };
+    let rows: Row[] = [];
+    let total: string | number | null;
+    switch (kpi as Kpi) {
+      case 'receivable': {
+        const ids = l.projectRows.map((p) => p.id);
+        const bs = ids.length ? await this.db.select({ id: bills.id, instalmentId: bills.instalmentId, number: bills.number }).from(bills).where(and(inArray(bills.projectId, ids), ne(bills.status, 'CANCELLED'))) : [];
+        rows = l.instalments.filter((i) => isIssued(i, cutoff)).map((i) => {
+          const b = bs.find((x) => x.instalmentId === i.id);
+          return { id: i.id, label: b?.number ?? i.name, sub: `${pname(i.projectId)} · ${i.name}`, date: i.dueDate, amount: balance(i, l.payments, cutoff).toFixed(2), projectId: i.projectId, href: b ? `/billing?open=${b.id}` : '/receivables' };
+        }).filter((r) => Number(r.amount) > 0);
+        total = m.receivable;
+        break;
+      }
+      case 'toBill':
+        rows = l.projectRows.map((p) => {
+          const x = metrics({ projects: [p], instalments: l.instalments, payments: l.payments, expenses: l.expenses }, cutoff);
+          return { id: p.id, label: p.name, sub: p.code, date: null, amount: x.toBill, projectId: p.id, href: `/projects/${p.id}?tab=finance` };
+        }).filter((r) => Number(r.amount) > 0);
+        total = m.toBill;
+        break;
+      case 'received':
+        rows = eff.filter((p) => p.direction === 'IN').map((p) => ({ id: p.id, label: p.reference, sub: pname(p.projectId), date: p.date, amount: D(p.amount).toFixed(2), projectId: p.projectId, href: '/payments' }));
+        total = m.received;
+        break;
+      case 'paid':
+        rows = eff.filter((p) => p.direction === 'OUT').map((p) => ({ id: p.id, label: p.reference, sub: pname(p.projectId), date: p.date, amount: D(p.amount).toFixed(2), projectId: p.projectId, href: '/costs' }));
+        total = m.paidOut;
+        break;
+      default:
+        rows = l.projectRows.map((p) => {
+          const x = metrics({ projects: [p], instalments: l.instalments, payments: l.payments, expenses: l.expenses }, cutoff);
+          const cm = cashMargin(x.cash, x.received);
+          return { id: p.id, label: p.name, sub: `${x.received} − ${x.paidOut}${cm === null ? '' : ` · ${cm}%`}`, date: null, amount: x.cash, projectId: p.id, href: `/projects/${p.id}?tab=finance` };
+        }).filter((r) => Number(r.amount) !== 0);
+        total = kpi === 'cash' ? m.cash : cashMargin(m.cash, m.received);
+    }
+    rows.sort((a, b) => Math.abs(Number(b.amount)) - Math.abs(Number(a.amount)));
+    return { kpi, currency, cutoff, total, received: m.received, paid: m.paidOut, rows: rows.map((r) => ({ ...r, projectName: pname(r.projectId), companyId: proj.get(r.projectId)?.companyId ?? null })) };
   }
 
   @Area('dashboard')
   @Get('alerts')
   list(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Query('cutoff') cutoffQ?: string) {
-    return this.alerts(u, scope, cutoffQ ?? todayBogota());
+    return this.alertsSvc.forUser(u, scope, cutoffQ ?? todayBogota());
+  }
+
+  /** Dashboard export: one row per company in scope, with the company table's columns. */
+  @Area('dashboard')
+  @Get('export/dashboard')
+  async exportDashboard(
+    @CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Query('currency') currencyQ: Currency = 'COP', @Query('cutoff') cutoffQ: string | undefined,
+    @Query('lang') lang: Locale = 'es', @Res({ passthrough: true }) res: CsvRes,
+  ) {
+    if (!seesMoney(u.role)) throw notFound();
+    const currency: Currency = currencyQ === 'USD' ? 'USD' : 'COP';
+    const cutoff = cutoffQ ?? todayBogota();
+    const es = lang !== 'en';
+    const rows = await this.companyRows(await this.ledgerFor(u, scope, currency), scope, cutoff);
+    const head = es
+      ? ['Empresa', 'Razón social', 'Moneda', 'Corte', 'Proyectos', 'Por cobrar', 'Vencido', 'Por facturar', 'Recibido', 'Pagado', 'Caja neta', 'Margen de caja %', 'Margen planeado %']
+      : ['Company', 'Legal name', 'Currency', 'Cut-off', 'Projects', 'Receivable', 'Overdue', 'To bill', 'Received', 'Paid', 'Net cash', 'Cash margin %', 'Planned margin %'];
+    return csvFile(res, 'dashboard', lang, head, rows.map((r) => [r.shortName, r.name, currency, cutoff, r.projects, r.receivable, r.overdue, r.toBill, r.received, r.paid, r.cash, r.cashMargin, r.plannedMargin]), cutoff);
   }
 
   @Area('receivables')
@@ -270,20 +339,8 @@ export class InsightsController {
     return this.sendCsv(res, kind, lang, head, rows);
   }
 
-  /** UTF-8 with BOM; ';' for Spanish Excel. Formula injection guard: cells starting with = + - @ get a leading '. */
-  private sendCsv(res: { setHeader(k: string, v: string): void }, kind: string, lang: Locale, head: string[], rows: (string | number | null)[][]) {
-    const es = lang !== 'en';
-    const cutoff = todayBogota();
-    const cell = (v: string | number | null) => {
-      let s = v == null ? '' : String(v);
-      if (typeof v === 'string' && /^[=+\-@\t\r]/.test(s)) s = "'" + s;
-      return /[";\n,]/.test(s) ? `"${s.replace(/"/g, '""')}"` : s;
-    };
-    const sep = es ? ';' : ',';
-    const body = '﻿' + [head, ...rows].map((r) => r.map(cell).join(sep)).join('\r\n');
-    res.setHeader('Content-Type', 'text/csv; charset=utf-8');
-    res.setHeader('Content-Disposition', `attachment; filename="lupa-${kind}-${cutoff}.csv"`);
-    return new StreamableFile(Buffer.from(body, 'utf8'));
+  private sendCsv(res: CsvRes, kind: string, lang: Locale, head: string[], rows: Cell[][]) {
+    return csvFile(res, kind, lang, head, rows, todayBogota());
   }
 }
 

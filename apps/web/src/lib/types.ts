@@ -10,23 +10,57 @@ export interface Company {
 }
 export interface Me { user: User; mfaEnabled: boolean }
 
+export type AlertKind =
+  | 'overdue' | 'dueSoon' | 'toBill' | 'billObserved' | 'missingDoc'
+  | 'taskOverdue' | 'taskDueSoon' | 'ticketOverdue'
+  | 'licenceExpired' | 'licenceExpiring'
+  | 'orderPending' | 'commitmentBroken';
+export type AlertEvent = 'RECEIVABLES' | 'TASKS' | 'LICENCES' | 'ORDERS' | 'COMMITMENTS';
 export interface Alert {
-  kind: 'overdue' | 'dueSoon' | 'toBill' | 'missingDoc' | 'billObserved';
+  key: string; kind: AlertKind; event: AlertEvent | null;
   severity: 'high' | 'medium' | 'low';
-  projectId: string; projectName: string; refId: string; label: string; date: string | null;
-  amount?: string; currency?: Currency; days?: number;
+  projectId: string; projectName: string; companyId: string | null; refId: string; label: string; date: string | null;
+  amount?: string; currency?: Currency; days?: number; href: string;
+  read?: boolean; readAt?: string | null;
 }
+export interface AlertRuleRow { id: string; name: string; event: AlertEvent; days: number; active: boolean }
 
+export type DashKpi = 'receivable' | 'toBill' | 'received' | 'paid' | 'cash' | 'cashMargin';
 export interface DashboardData {
-  currency: Currency; cutoff: string; clientId: string | null;
+  currency: Currency; cutoff: string; clientId: string | null; months: 3 | 6;
   currencies: Record<Currency, number>;
   metrics: Metrics | null;
+  kpis: { receivable: string; toBill: string; received: string; paid: string; cash: string; cashMargin: number | null } | null;
   flow: { month: string; in: string; out: string }[];
-  projects: { id: string; companyId?: string; code: string; name: string; clientName: string; progress: number; risk: Risk; status: ProjectStatus; amount?: string; received?: string; receivable?: string; overdue?: string; collected?: number }[];
-  upcoming: { id: string; name: string; projectId: string; projectName: string; dueDate: string; state: InstalmentState; balance: string }[];
+  projects: { id: string; companyId?: string; code: string; name: string; clientName: string; progress: number; risk: Risk; status: ProjectStatus; amount?: string; received?: string; receivable?: string; overdue?: string; toBill?: string; collected?: number; indicators: Indicators | null }[];
+  upcoming: { id: string; name: string; billId: string | null; billNumber: string | null; projectId: string; projectName: string; dueDate: string; state: InstalmentState; balance: string }[];
   alerts: Alert[];
-  byCompany: { id: string; name: string; shortName: string; projects: number; contracted: string; received: string; receivable: string; overdue: string }[];
+  alertCount: number;
+  byCompany: { id: string; name: string; shortName: string; projects: number; contracted: string; receivable: string; overdue: string; toBill: string; received: string; paid: string; cash: string; cashMargin: number | null; plannedMargin: number | null }[];
+  second: { activeProjects: number; overdueTasks: number; plannedMargin: number | null; unread: number };
 }
+export interface KpiDetail {
+  kpi: DashKpi; currency: Currency; cutoff: string; total: string | number | null; received: string; paid: string;
+  rows: { id: string; label: string; sub: string; date: string | null; amount: string; projectId: string; projectName: string; companyId: string | null; href: string }[];
+}
+
+export type TicketType = 'CORRECTIVE' | 'PREVENTIVE' | 'EVOLUTIVE' | 'QUERY';
+export type TicketStatus = 'NEW' | 'IN_PROGRESS' | 'WAITING_CLIENT' | 'RESOLVED' | 'CLOSED' | 'REOPENED';
+export interface TicketRow {
+  id: string; projectId: string; number: string; subject: string; type: TicketType; priority: TaskPriority; status: TicketStatus; ownerId: string | null;
+  openedAt: string; targetDate: string | null; slaResponseHours: number; slaResolutionHours: number; detail: string | null; solution: string | null; resolvedAt: string | null;
+  projectName: string; projectCode: string; companyId: string; ownerName: string | null; overdue: boolean;
+}
+export type LicencePeriod = 'MONTHLY' | 'QUARTERLY' | 'ANNUAL' | 'ONE_TIME';
+export type LicenceRenewal = 'MANUAL' | 'PLANNED' | 'NON_RENEWABLE';
+export type LicenceStatus = 'ACTIVE' | 'SUSPENDED' | 'EXPIRED' | 'CANCELLED';
+export interface LicenceRow {
+  id: string; projectId: string; product: string; provider: string | null; startDate: string; endDate: string; currency: Currency; price?: string;
+  period: LicencePeriod; renewal: LicenceRenewal; status: LicenceStatus; state: LicenceStatus; ownerId: string | null; notes: string | null;
+  projectName: string; projectCode: string; companyId: string; ownerName: string | null;
+}
+export type ReportTab = 'finance' | 'operations' | 'commercial' | 'receivables' | 'orders';
+export interface ReportData<R = Record<string, string | number | null>> { tab: ReportTab; currency: Currency; cutoff: string; rows: (R & { id: string })[]; totals: Record<string, string | number | null> }
 
 export type Risk = 'LOW' | 'MEDIUM' | 'HIGH';
 export type ProjectStatus = 'PLANNING' | 'ACTIVE' | 'PAUSED' | 'CLOSED';
