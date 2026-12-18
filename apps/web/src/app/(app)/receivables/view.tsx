@@ -71,7 +71,7 @@ export default function Receivables() {
             </div>
           </Item>
           <Item>
-            <DataTable rows={rows} onRow={(r) => r.billId && setOpen(r.billId)} empty={t('noRows')} search={(r) => `${r.projectName} ${r.clientName} ${r.name} ${r.billNumber ?? ''} ${r.filingNumber ?? ''}`} initialSort={{ key: 'late', dir: -1 }}
+            <DataTable csv={false} rows={rows} onRow={(r) => r.billId && setOpen(r.billId)} empty={t('noRows')} search={(r) => `${r.projectName} ${r.clientName} ${r.name} ${r.billNumber ?? ''} ${r.filingNumber ?? ''}`} initialSort={{ key: 'late', dir: -1 }}
               toolbar={<label className="switch-row"><input type="checkbox" checked={overdueOnly} onChange={(e) => setOverdueOnly(e.target.checked)} />{t('overdueOnly')}</label>}
               cols={[
                 { key: 'proj', label: tc('project'), sort: (r) => r.projectName, render: (r) => <div><div style={{ fontWeight: 600 }}>{r.projectName}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}><CompanyTag id={r.companyId} />{r.clientName} · {r.name}</div></div> },

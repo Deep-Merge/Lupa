@@ -12,6 +12,7 @@ const es = {
     currency: 'Moneda', client: 'Cliente', project: 'Proyecto', contract: 'Contrato', reference: 'Referencia', actions: 'Acciones', details: 'Detalle',
     cutoff: 'Fecha de corte', allClients: 'Todos los clientes', today: 'Hoy', viewAll: 'Ver todo', of: 'de', days: '{n, plural, one {# día} other {# días}}',
     language: 'Idioma', signOut: 'Cerrar sesión', profile: 'Mi perfil', empty: 'Aún no hay registros.',
+    exportCsv: 'Exportar CSV', exportCsvHint: 'Descarga la tabla filtrada, todas las páginas',
     sampleNote: 'Datos de ejemplo', confirm: 'Confirmar', from: 'Desde', to: 'Hasta', total: 'Total', more: 'Más',
   },
   nav: {
@@ -236,6 +237,7 @@ const es = {
     title: 'Configuración', subtitle: 'Empresas del grupo y preferencias generales.', companies: 'Mis empresas', group: 'Grupo', alerts: 'Reglas globales de alertas',
   },
   companies: {
+    openCompany: 'Abrir empresa', 
     company: 'Empresa', all: 'Todas las empresas', choose: 'Elija la empresa', title: 'Mis empresas', sub: 'Razones sociales del grupo. Cada una factura con sus propios datos.',
     new: 'Nueva empresa', edit: 'Editar empresa', name: 'Razón social', shortName: 'Nombre corto', taxId: 'NIT', taxIdHint: 'Con dígito de verificación: 900.123.456-7',
     city: 'Ciudad', country: 'País', address: 'Dirección', email: 'Correo de facturación', phone: 'Teléfono', baseCurrency: 'Moneda base', timezone: 'Zona horaria',

@@ -4,11 +4,11 @@ import { useEffect, useState } from 'react';
 import { useRouter, useSearchParams } from 'next/navigation';
 import useSWR from 'swr';
 import { useTranslations } from 'next-intl';
-import { BellRing, Building2, FileSignature, FolderKanban, Mail, Pencil, Plus, Send, Trash2, Users } from 'lucide-react';
+import { ArrowUpRight, BellRing, Building2, FileSignature, FolderKanban, Mail, Pencil, Plus, Send, Trash2, Users } from 'lucide-react';
 import { ALERT_EVENTS, checkAlertRule, checkTaxId, type AlertEvent, type Currency } from '@lupa/core';
 import { api } from '@/lib/api';
 import { useForm } from '@/lib/form';
-import { useErrorText, useToast } from '@/lib/providers';
+import { useErrorText, usePrefs, useToast } from '@/lib/providers';
 import type { AlertRuleRow, Company } from '@/lib/types';
 import { useAlertsRefresh } from '@/components/alerts';
 import { useMe } from '@/components/shell';
@@ -47,6 +47,8 @@ function CompaniesTab() {
   const { data, error, mutate } = useCompanies();
   const [editing, setEditing] = useState<Company | 'new' | null>(null);
   const groupWide = !!me && !me.user.companyId;
+  const prefs = usePrefs();
+  const router = useRouter();
   if (error) return <ErrorState onRetry={() => mutate()} />;
   if (!data) return <LoadingCards n={4} />;
   const total = (k: 'projects' | 'contracts' | 'clients') => data.reduce((n, c) => n + c[k], 0);
@@ -82,6 +84,7 @@ function CompaniesTab() {
             { key: 'act', label: '', align: 'r', render: (c) => (
               <span style={{ display: 'inline-flex', gap: 6 }} onClick={(e) => e.stopPropagation()}>
                 <button className="btn btn-ghost btn-sm" onClick={() => setEditing(c)}><Pencil size={14} />{tc('edit')}</button>
+                {groupWide && c.active && <button className="btn btn-ghost btn-sm" onClick={() => { prefs.setCompanyId(c.id); router.push('/'); }}><ArrowUpRight size={14} />{t('openCompany')}</button>}
                 {groupWide && <button className="btn btn-quiet btn-sm" onClick={() => toggle(c)}>{c.active ? t('deactivate') : t('activate')}</button>}
               </span>) },
           ]} />

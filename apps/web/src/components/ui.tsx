@@ -1,9 +1,10 @@
 'use client';
 
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
+import { flushSync } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useTranslations } from 'next-intl';
-import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Inbox, Search, X } from 'lucide-react';
+import { ArrowDown, ArrowUp, ChevronLeft, ChevronRight, Download, Inbox, Search, X } from 'lucide-react';
 import type { InstalmentState } from '@lupa/core';
 import type { BillStatus, PaymentStatus, Risk } from '@/lib/types';
 
@@ -279,10 +280,47 @@ export function ErrorState({ onRetry }: { onRetry(): void }) {
 
 export interface Col<T> { key: string; label: ReactNode; render(row: T): ReactNode; sort?: (row: T) => string | number; align?: 'r'; width?: number | string; hideSm?: boolean }
 
-export function DataTable<T extends { id: string }>({ rows, cols, onRow, search, empty, initialSort, toolbar, pageSize = 10 }: {
+/** One CSV cell: quoted when needed, and a leading = + - @ tab or CR is neutralised so spreadsheets never run it. */
+const csvCell = (v: string) => {
+  const x = /^[=+\-@\t\r]/.test(v) ? `'${v}` : v;
+  return /[";\n\r]/.test(x) ? `"${x.replace(/"/g, '""')}"` : x;
+};
+
+/** Downloads rows as CSV: UTF-8 with BOM and ";" separators, so Excel in Spanish opens it as columns. */
+export function downloadCsv(name: string, head: string[], rows: string[][]) {
+  const text = '\uFEFF' + [head, ...rows].map((r) => r.map(csvCell).join(';')).join('\r\n');
+  const url = URL.createObjectURL(new Blob([text], { type: 'text/csv;charset=utf-8' }));
+  const a = Object.assign(document.createElement('a'), { href: url, download: `${name}.csv` });
+  document.body.appendChild(a);
+  a.click();
+  a.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 1000);
+}
+
+export function DataTable<T extends { id: string }>({ rows, cols, onRow, search, empty, initialSort, toolbar, pageSize = 10, csv }: {
   rows: T[]; cols: Col<T>[]; onRow?(row: T): void; search?: (row: T) => string; empty?: ReactNode; initialSort?: { key: string; dir: 1 | -1 }; toolbar?: ReactNode; pageSize?: number;
+  /** File name for "Exportar CSV" of the filtered table (every page). false hides it. Defaults to the page's path. */
+  csv?: string | false;
 }) {
   const t = useTranslations('common');
+  // Export renders every filtered row off-screen for one frame and reads back the text people see.
+  const [dump, setDump] = useState(false);
+  const dumpRef = useRef<HTMLTableElement>(null);
+  const exportCsv = () => {
+    flushSync(() => setDump(true));
+    const tbl = dumpRef.current;
+    if (tbl) {
+      const text = (el: Element) => (el as HTMLElement).innerText.replace(/\s*\n\s*/g, ' · ').replace(/\s+/g, ' ').trim();
+      const keep = cols.map((c) => typeof c.label === 'string' ? c.label.trim() !== '' : !!c.label);
+      const head = [...tbl.tHead!.rows[0].cells].map(text).filter((_, i) => keep[i]);
+      const body = [...tbl.tBodies[0].rows].map((r) => [...r.cells].map(text).filter((_, i) => keep[i]));
+      const day = new Date().toLocaleDateString('en-CA', { timeZone: 'America/Bogota' });
+      const base = csv || (typeof location !== 'undefined' ? location.pathname.split('/').filter(Boolean)[0] : '') || 'lupa';
+      downloadCsv(`${base}-${day}`, head, body);
+    }
+    setDump(false);
+  };
+  const canCsv = csv !== false;
   const [q, setQ] = useState('');
   const [sort, setSort] = useState(initialSort ?? null);
   const [page, setPage] = useState(0);
@@ -298,7 +336,7 @@ export function DataTable<T extends { id: string }>({ rows, cols, onRow, search,
   }, [rows, q, sort, cols, search]);
   return (
     <div className="card" style={{ overflow: 'hidden' }}>
-      {(search || toolbar) && (
+      {(search || toolbar || canCsv) && (
         <div style={{ display: 'flex', gap: 12, alignItems: 'center', flexWrap: 'wrap', padding: '12px 14px', borderBottom: '1px solid var(--line)' }}>
           {search && (
             <div style={{ position: 'relative', flex: '1 1 240px', maxWidth: 380 }}>
@@ -306,7 +344,10 @@ export function DataTable<T extends { id: string }>({ rows, cols, onRow, search,
               <input className="input" style={{ paddingLeft: 34, height: 37 }} value={q} onChange={(e) => setQ(e.target.value)} placeholder={t('search')} aria-label={t('search')} />
             </div>
           )}
-          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginLeft: 'auto' }}>{toolbar}</div>
+          <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', marginLeft: 'auto' }}>
+            {toolbar}
+            {canCsv && shown.length > 0 && <button type="button" className="btn btn-ghost btn-sm" onClick={exportCsv} title={t('exportCsvHint')}><Download size={14} />{t('exportCsv')}</button>}
+          </div>
         </div>
       )}
       {shown.length === 0 ? (
@@ -331,6 +372,7 @@ export function DataTable<T extends { id: string }>({ rows, cols, onRow, search,
             <tbody>
               {shown.slice(page * pageSize, page * pageSize + pageSize).map((r, i) => (
                 <motion.tr key={r.id} className={onRow ? 'link' : ''} onClick={() => onRow?.(r)}
+                  tabIndex={onRow ? 0 : undefined} onKeyDown={onRow ? (e) => { if (e.key === 'Enter' && e.target === e.currentTarget) onRow(r); } : undefined}
                   initial={{ opacity: 0 }} animate={{ opacity: 1 }} transition={{ duration: 0.35, delay: Math.min(i, 12) * 0.02 }}>
                   {cols.map((c) => <td key={c.key} className={c.align === 'r' ? 'r' : ''} data-l={typeof c.label === 'string' ? c.label : ''}>{c.render(r)}</td>)}
                 </motion.tr>
@@ -340,6 +382,12 @@ export function DataTable<T extends { id: string }>({ rows, cols, onRow, search,
         </div>
       )}
       {shown.length > pageSize && <Pager page={page} total={shown.length} size={pageSize} onPage={setPage} />}
+      {dump && (
+        <table ref={dumpRef} aria-hidden className="tbl" style={{ position: 'fixed', left: -100000, top: 0, width: 1400, opacity: 0, pointerEvents: 'none' }}>
+          <thead><tr>{cols.map((c) => <th key={c.key}>{c.label}</th>)}</tr></thead>
+          <tbody>{shown.map((r) => <tr key={r.id}>{cols.map((c) => <td key={c.key}>{c.render(r)}</td>)}</tr>)}</tbody>
+        </table>
+      )}
     </div>
   );
 }

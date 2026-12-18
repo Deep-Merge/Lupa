@@ -17,7 +17,7 @@ import { Donut, FlowChart } from '@/components/charts';
 import { AlertRow } from '@/components/alerts';
 import { IND_KEYS, IndicatorCell, IndicatorDialog } from '@/components/indicators';
 import { CompanyTag } from '@/components/company';
-import { Counter, Dialog, Dot, Empty, ErrorState, Item, LoadingCards, Progress, RiskBadge, Segmented, Skeleton, Stagger, StateBadge } from '@/components/ui';
+import { Badge, Counter, Dialog, Dot, Empty, ErrorState, Item, LoadingCards, Progress, RiskBadge, Segmented, Skeleton, Stagger, StateBadge } from '@/components/ui';
 import { Select } from '@/components/select';
 
 export default function Dashboard() {
@@ -62,6 +62,8 @@ export default function Dashboard() {
   );
 }
 
+const PSTATUS_TONE: Record<DashboardData['projects'][number]['status'], string> = { ACTIVE: 'teal', PLANNING: 'blue', PAUSED: 'amber', CLOSED: 'plain' };
+
 /** Balance split: overdue in red, current in green, still to bill in blue (design system V5). */
 const HERO = { overdue: 'var(--hero-over)', current: 'var(--hero-current)', toBill: 'var(--hero-bill)' };
 const KPIS: { k: DashKpi; icon: typeof Wallet }[] = [
@@ -72,6 +74,7 @@ const KPIS: { k: DashKpi; icon: typeof Wallet }[] = [
 function MoneyDashboard({ data, months, setMonths }: { data: DashboardData; months: '6' | '3'; setMonths(m: '6' | '3'): void }) {
   const t = useTranslations('dashboard');
   const tpr = useTranslations('projects');
+  const tps = useTranslations('enums.projectStatus');
   const tc = useTranslations('common');
   const fmt = useFmt();
   const router = useRouter();
@@ -162,7 +165,7 @@ function MoneyDashboard({ data, months, setMonths }: { data: DashboardData; mont
           <div className="tbl-wrap thin">
             <table className="tbl stack">
               <thead><tr>
-                <th>{tc('project')}</th><th>{t('risk')}</th>
+                <th>{tc('project')}</th><th>{tc('status')}</th><th>{t('risk')}</th>
                 {IND_KEYS.map((key) => <th key={key} style={{ width: 96 }}>{tpr(`ind.${key}`)}</th>)}
                 <th className="r">{t('value')}</th><th className="r">{t('receivable')}</th><th className="r">{t('toBill')}</th>
               </tr></thead>
@@ -170,6 +173,7 @@ function MoneyDashboard({ data, months, setMonths }: { data: DashboardData; mont
                 {data.projects.slice(0, 8).map((pr) => (
                   <tr key={pr.id} className="link" onClick={() => router.push(`/projects/${pr.id}`)}>
                     <td data-l=""><div style={{ fontWeight: 600 }}><CompanyTag id={pr.companyId} />{pr.name}</div><div style={{ fontSize: 13, color: 'var(--muted)' }}>{pr.clientName}</div></td>
+                    <td data-l={tc('status')}><Badge value={PSTATUS_TONE[pr.status]} label={tps(pr.status)} /></td>
                     <td data-l={t('risk')}><RiskBadge risk={pr.risk} /></td>
                     {IND_KEYS.map((key) => (
                       <td key={key} data-l={tpr(`ind.${key}`)}><IndicatorCell k={key} ind={pr.indicators?.[key]} onOpen={() => setInd({ p: pr, k: key })} /></td>

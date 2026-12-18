@@ -14,6 +14,7 @@ const en: Messages = {
     currency: 'Currency', client: 'Client', project: 'Project', contract: 'Contract', reference: 'Reference', actions: 'Actions', details: 'Details',
     cutoff: 'Cut-off date', allClients: 'All clients', today: 'Today', viewAll: 'View all', of: 'of', days: '{n, plural, one {# day} other {# days}}',
     language: 'Language', signOut: 'Sign out', profile: 'My profile', empty: 'No records yet.',
+    exportCsv: 'Export CSV', exportCsvHint: 'Downloads the filtered table, every page',
     sampleNote: 'Sample data', confirm: 'Confirm', from: 'From', to: 'To', total: 'Total', more: 'More',
   },
   nav: {
@@ -238,6 +239,7 @@ const en: Messages = {
     title: 'Settings', subtitle: 'The group’s companies and general preferences.', companies: 'My companies', group: 'Group', alerts: 'Global alert rules',
   },
   companies: {
+    openCompany: 'Open company', 
     company: 'Company', all: 'All companies', choose: 'Choose the company', title: 'My companies', sub: 'The group’s legal entities. Each one bills with its own details.',
     new: 'New company', edit: 'Edit company', name: 'Legal name', shortName: 'Short name', taxId: 'Tax ID (NIT)', taxIdHint: 'With check digit: 900.123.456-7',
     city: 'City', country: 'Country', address: 'Address', email: 'Billing email', phone: 'Phone', baseCurrency: 'Base currency', timezone: 'Time zone',

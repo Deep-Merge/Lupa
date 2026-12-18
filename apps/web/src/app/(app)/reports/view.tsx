@@ -121,7 +121,7 @@ export default function Reports() {
             </div>
             <Item>
               <p className="sub" style={{ margin: '0 0 12px' }}>{t(`desc.${tab}`)}</p>
-              <DataTable<Row> rows={data.rows} onRow={open} empty={t('empty')} pageSize={15}
+              <DataTable<Row> csv={false} rows={data.rows} onRow={open} empty={t('empty')} pageSize={15}
                 search={(x) => Object.values(x).filter((v) => typeof v === 'string').join(' ')}
                 cols={COLS[tab].map((col) => ({
                   key: col.key, label: col.label, hideSm: col.hideSm, align: col.money || col.pct || col.num ? ('r' as const) : undefined,
