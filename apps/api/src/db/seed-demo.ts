@@ -238,7 +238,7 @@ async function main() {
           const member = pick(team);
           const fee = c.usd ? round(pAmount * 0.06, 100) : round(pAmount * 0.06, 100_000);
           for (let d = addDays(pStart, 30); d <= until; d = addDays(d, 30)) {
-            const [e] = await db.insert(s.expenses).values({ projectId: project.id, category: 'STAFF', description: `Honorarios ${member.name}`, payee: member.name, teamMemberId: member.id, amount: String(fee), date: d, status: 'APPROVED' }).returning();
+            const [e] = await db.insert(s.expenses).values({ projectId: project.id, category: 'STAFF', description: `Honorarios ${member.name}`, payee: member.name, teamMemberId: member.id, amount: String(fee), date: d, status: 'PAID' }).returning();
             await db.insert(s.payments).values({ projectId: project.id, direction: 'OUT', expenseId: e.id, teamMemberId: member.id, amount: String(fee), withholding: '0', date: d, reference: `NOM-${pCode}-${d.replace(/-/g, '').slice(2)}`, status: 'CONFIRMED', method: 'Transferencia', createdBy: fin.id });
             nExp++;
           }
@@ -248,7 +248,7 @@ async function main() {
             if (d > TODAY) continue;
             const amt = c.usd ? round(pAmount * rnd() * 0.06 + 300, 50) : round(pAmount * rnd() * 0.06 + 400_000, 50_000);
             const pending = chance(0.15);
-            const [e] = await db.insert(s.expenses).values({ projectId: project.id, category: cat, description: desc, payee, amount: String(amt), date: d, status: pending ? 'PENDING' : 'APPROVED' }).returning();
+            const [e] = await db.insert(s.expenses).values({ projectId: project.id, category: cat, description: desc, payee, amount: String(amt), date: d, status: pending ? 'PENDING' : 'PAID' }).returning();
             if (!pending) await db.insert(s.payments).values({ projectId: project.id, direction: 'OUT', expenseId: e.id, amount: String(amt), withholding: '0', date: d, reference: `EGR-${pCode}-${d.replace(/-/g, '').slice(2)}-${x}`, status: 'CONFIRMED', method: 'Transferencia', createdBy: fin.id });
             nExp++;
           }

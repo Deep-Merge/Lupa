@@ -162,6 +162,10 @@ export function useFmt() {
       const [y, m] = ym.split('-').map(Number);
       return f.dateTime(new Date(Date.UTC(y, m - 1, 15)), { month: 'short', timeZone: 'UTC' }).replace('.', '');
     },
+    monthLong: (ym: string) => {
+      const [y, m] = ym.split('-').map(Number);
+      return f.dateTime(new Date(Date.UTC(y, m - 1, 15)), { month: 'long', year: 'numeric', timeZone: 'UTC' });
+    },
     pct: (n: number) => f.number(n / 100, { style: 'percent', maximumFractionDigits: 0 }),
     bytes: (n: number) => (n > 1048576 ? (n / 1048576).toFixed(1) + ' MB' : Math.max(1, Math.round(n / 1024)) + ' KB'),
   }), [locale, f]);

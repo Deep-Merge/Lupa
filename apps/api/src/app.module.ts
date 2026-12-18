@@ -17,6 +17,7 @@ import { DocumentsModule } from './modules/documents.module.js';
 import { AdminModule } from './modules/admin.module.js';
 import { SalesModule } from './modules/sales.module.js';
 import { OpsModule } from './modules/ops.module.js';
+import { OrdersModule } from './modules/orders.module.js';
 
 @Controller()
 class HealthController {
@@ -66,7 +67,7 @@ class LedgerModule {}
     DocumentsModule,
     AdminModule,
     SalesModule,
-    OpsModule,
+    OpsModule, OrdersModule,
   ],
   controllers: [HealthController],
   providers: [{ provide: APP_GUARD, useClass: ThrottlerGuard }],

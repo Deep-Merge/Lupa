@@ -21,7 +21,7 @@ const except = (...out: Area[]) => AREAS.filter((a) => !out.includes(a));
 const VIEW: Record<Role, readonly Area[]> = {
   DIRECTOR: ALL,
   FINANCE: except('users', 'settings'),
-  PROJECT_LEAD: ['dashboard', 'notifications', 'clients', 'contracts', 'projects', 'tasks', 'support', 'licences', 'documents'],
+  PROJECT_LEAD: ['dashboard', 'notifications', 'clients', 'contracts', 'projects', 'tasks', 'support', 'licences', 'orders', 'documents'],
   COLLABORATOR: ['dashboard', 'notifications', 'projects', 'tasks', 'support', 'documents'],
   SALES: ['dashboard', 'notifications', 'clients', 'opportunities', 'quotes', 'contracts', 'projects', 'documents'],
   AUDITOR: except('settings'),
@@ -30,7 +30,7 @@ const VIEW: Record<Role, readonly Area[]> = {
 const WRITE: Record<Role, readonly Area[]> = {
   DIRECTOR: ALL,
   FINANCE: ['notifications', 'clients', 'contracts', 'projects', 'licences', 'billing', 'orders', 'payments', 'receivables', 'costs', 'treasury', 'documents'],
-  PROJECT_LEAD: ['notifications', 'projects', 'tasks', 'support', 'licences', 'documents'],
+  PROJECT_LEAD: ['notifications', 'projects', 'tasks', 'support', 'licences', 'orders', 'documents'],
   COLLABORATOR: ['notifications', 'tasks', 'documents'],
   SALES: ['notifications', 'clients', 'opportunities', 'quotes', 'documents'],
   AUDITOR: ['notifications'],

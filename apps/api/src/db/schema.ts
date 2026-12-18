@@ -29,7 +29,10 @@ export const supportKind = pgEnum('support_kind', ['REPORT', 'SUPERVISOR_CERT', 
 export const paymentStatus = pgEnum('payment_status', ['RECORDED', 'CONFIRMED', 'RECONCILED', 'REVERSED']);
 export const direction = pgEnum('direction', ['IN', 'OUT']);
 export const expenseCategory = pgEnum('expense_category', ['STAFF', 'INFRASTRUCTURE', 'THIRD_PARTY', 'TOOLS', 'OTHER']);
-export const expenseStatus = pgEnum('expense_status', ['PENDING', 'APPROVED', 'REJECTED']);
+export const expenseStatus = pgEnum('expense_status', ['PENDING', 'PAID', 'REVERSED']);
+export const orderType = pgEnum('order_type', ['INCOME', 'EXPENSE']);
+export const orderStatus = pgEnum('order_status', ['DRAFT', 'REQUESTED', 'APPROVED', 'SCHEDULED', 'REJECTED', 'CANCELLED']);
+export const engagement = pgEnum('engagement', ['CONTRACTOR', 'EMPLOYEE', 'VENDOR', 'OTHER']);
 export const documentKind = pgEnum('document_kind', ['CONTRACT', 'BILL_SUPPORT', 'MINUTES', 'BILL', 'RECEIPT', 'REPORT', 'OTHER']);
 export const taskStatus = pgEnum('task_status', ['PENDING', 'IN_PROGRESS', 'BLOCKED', 'REVIEW', 'DONE', 'CANCELLED']);
 export const taskPriority = pgEnum('task_priority', ['LOW', 'MEDIUM', 'HIGH', 'CRITICAL']);
@@ -387,8 +390,24 @@ export const teamMembers = pgTable('team_members', {
   companyId: uuid('company_id').references(() => companies.id),
   name: text('name').notNull(),
   specialty: text('specialty'),
+  engagement: engagement('engagement').notNull().default('CONTRACTOR'),
   email: text('email'),
   taxId: text('tax_id'),
+  active: boolean('active').notNull().default(true),
+  createdAt: created(),
+});
+
+/** Vendor directory. companyId null = shared by the whole group. */
+export const vendors = pgTable('vendors', {
+  id: id(),
+  companyId: uuid('company_id').references(() => companies.id),
+  name: text('name').notNull(),
+  taxId: text('tax_id'),
+  category: text('category'),
+  contact: text('contact'),
+  email: text('email'),
+  phone: text('phone'),
+  paymentTerms: text('payment_terms'),
   active: boolean('active').notNull().default(true),
   createdAt: created(),
 });
@@ -447,11 +466,42 @@ export const expenses = pgTable('expenses', {
   description: text('description').notNull(),
   payee: text('payee'),
   teamMemberId: uuid('team_member_id').references(() => teamMembers.id),
+  vendorId: uuid('vendor_id').references(() => vendors.id),
+  orderId: uuid('order_id').references(() => orders.id),
   amount: money('amount'),
   date: day('date').notNull(),
-  status: expenseStatus('status').notNull().default('APPROVED'),
+  reference: text('reference'),
+  notes: text('notes'),
+  status: expenseStatus('status').notNull().default('PAID'),
+  reversalDate: day('reversal_date'),
+  reversalReason: text('reversal_reason'),
   createdAt: created(),
 }, (t) => [index('expenses_project_idx').on(t.projectId)]);
+
+/** Payment orders: income (scheduled collections on a bill) and expense (payment requests). */
+export const orders = pgTable('orders', {
+  id: id(),
+  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  type: orderType('type').notNull(),
+  number: text('number').notNull(),
+  concept: text('concept').notNull(),
+  /** Payee (expense) or payer (income), as written. */
+  counterparty: text('counterparty'),
+  vendorId: uuid('vendor_id').references(() => vendors.id),
+  teamMemberId: uuid('team_member_id').references(() => teamMembers.id),
+  billId: uuid('bill_id').references(() => bills.id),
+  category: expenseCategory('category'),
+  amount: money('amount'),
+  requestDate: day('request_date').notNull(),
+  scheduledDate: day('scheduled_date'),
+  status: orderStatus('status').notNull().default('DRAFT'),
+  requestedBy: uuid('requested_by').references(() => users.id),
+  decidedBy: uuid('decided_by').references(() => users.id),
+  decidedAt: timestamp('decided_at', { withTimezone: true }),
+  reason: text('reason'),
+  notes: text('notes'),
+  createdAt: created(),
+}, (t) => [index('orders_project_idx').on(t.projectId), index('orders_bill_idx').on(t.billId)]);
 
 export const payments = pgTable('payments', {
   id: id(),
@@ -459,6 +509,7 @@ export const payments = pgTable('payments', {
   direction: direction('direction').notNull(),
   instalmentId: uuid('instalment_id').references(() => instalments.id),
   expenseId: uuid('expense_id').references(() => expenses.id),
+  orderId: uuid('order_id').references(() => orders.id),
   teamMemberId: uuid('team_member_id').references(() => teamMembers.id),
   amount: money('amount'),
   /** Total of the three withholdings below, kept for the ledger. */

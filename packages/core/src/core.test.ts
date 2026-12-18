@@ -59,7 +59,7 @@ describe('metrics', () => {
     pay('2', 'b', '6720000', '280000', 'CONFIRMED', '2026-12-05'),
     pay('3', null, '3000000', '0', 'CONFIRMED', '2026-12-10', 'OUT'),
   ];
-  const m = metrics({ projects: [pgn], instalments, payments, expenses: [{ id: 'x', projectId: 'p1', amount: '3000000', date: '2026-12-10', status: 'APPROVED' }] }, cutoff);
+  const m = metrics({ projects: [pgn], instalments, payments, expenses: [{ id: 'x', projectId: 'p1', amount: '3000000', date: '2026-12-10', status: 'PAID' }] }, cutoff);
   it('computes the dashboard figures', () => {
     expect(m.contracted).toBe('60000000.00');
     expect(m.received).toBe('18720000.00');

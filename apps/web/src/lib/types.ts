@@ -65,9 +65,31 @@ export interface BillDetail extends Omit<BillRow, 'supports'> {
   client: { id: string; name: string; taxId: string | null }; project: { id: string; name: string; code: string; currency: Currency; companyId: string };
   paid: string; balance: string; actions: ('issue' | 'file' | 'accept' | 'observe' | 'correct' | 'cancel')[];
   supports: BillSupportFull[]; payments: PaymentRow[]; commitments: CommitmentRow[]; deliverables: { id: string; name: string; status: DeliverableStatus; acceptedAt: string | null }[];
+  orders?: OrderRow[]; reserved?: string;
 }
-export interface PaymentRow { id: string; companyId?: string; projectId: string; direction: 'IN' | 'OUT'; instalmentId: string | null; teamMemberId: string | null; expenseId: string | null; amount: string; withholding: string; retefuente?: string; reteica?: string; reteiva?: string; date: string; reference: string; method: string | null; notes: string | null; status: PaymentStatus; reversalReason: string | null; reversalDate?: string | null; originalStatus?: PaymentStatus | null; billId?: string | null; billNumber?: string | null; projectName?: string; projectCode?: string; currency?: Currency; clientName?: string; instalmentName?: string | null; teamMemberName?: string | null }
-export interface ExpenseRow { id: string; companyId?: string; projectId: string; category: 'STAFF' | 'INFRASTRUCTURE' | 'THIRD_PARTY' | 'TOOLS' | 'OTHER'; description: string; payee: string | null; teamMemberId: string | null; amount: string; date: string; status: 'PENDING' | 'APPROVED' | 'REJECTED'; projectName?: string; projectCode?: string; currency?: Currency; teamMemberName?: string | null }
+export interface PaymentRow { id: string; companyId?: string; projectId: string; direction: 'IN' | 'OUT'; instalmentId: string | null; teamMemberId: string | null; expenseId: string | null; amount: string; withholding: string; retefuente?: string; reteica?: string; reteiva?: string; date: string; reference: string; method: string | null; notes: string | null; status: PaymentStatus; reversalReason: string | null; reversalDate?: string | null; originalStatus?: PaymentStatus | null; billId?: string | null; billNumber?: string | null; orderId?: string | null; orderNumber?: string | null; projectName?: string; projectCode?: string; currency?: Currency; clientName?: string; instalmentName?: string | null; teamMemberName?: string | null }
+export type ExpenseCategory = 'STAFF' | 'INFRASTRUCTURE' | 'THIRD_PARTY' | 'TOOLS' | 'OTHER';
+export interface ExpenseRow { id: string; companyId?: string; projectId: string; category: ExpenseCategory; description: string; payee: string | null; teamMemberId: string | null; vendorId?: string | null; orderId?: string | null; amount: string; date: string; status: 'PENDING' | 'PAID' | 'REVERSED'; reference?: string | null; notes?: string | null; reversalDate?: string | null; reversalReason?: string | null; projectName?: string; projectCode?: string; currency?: Currency; teamMemberName?: string | null; vendorName?: string | null; orderNumber?: string | null }
+export type OrderType = 'INCOME' | 'EXPENSE';
+export type OrderStatus = 'DRAFT' | 'REQUESTED' | 'APPROVED' | 'SCHEDULED' | 'REJECTED' | 'CANCELLED';
+export type OrderState = OrderStatus | 'PARTLY_PAID' | 'SETTLED';
+export interface OrderRow {
+  id: string; projectId: string; type: OrderType; number: string; concept: string; counterparty: string | null; vendorId: string | null; teamMemberId: string | null; billId: string | null;
+  category: ExpenseCategory | null; amount: string; requestDate: string; scheduledDate: string | null; status: OrderStatus; requestedBy: string | null; decidedBy: string | null; decidedAt: string | null;
+  reason: string | null; notes: string | null; settled: string; balance: string; state: OrderState;
+  companyId?: string; projectName?: string; projectCode?: string; currency?: Currency; clientName?: string; billNumber?: string | null; vendorName?: string | null; teamMemberName?: string | null;
+  requestedByName?: string | null; decidedByName?: string | null; payee?: string | null;
+}
+export interface OrderDetail extends OrderRow { budget: string; available: string | null; billRoom: string | null; payments: PaymentRow[]; expenses: ExpenseRow[]; canApprove: boolean }
+export interface VendorRow { id: string; companyId: string | null; name: string; taxId: string | null; category: string | null; contact: string | null; email: string | null; phone: string | null; paymentTerms: string | null; active: boolean; paidCop: string; paidUsd: string }
+export interface CostsSummary { currency: Currency; paid: string; budget: string; committed: string; available: string; team: number }
+export interface TreasuryData {
+  currency: Currency; cutoff: string;
+  kpis: { incoming: string; outgoing: string; net: string; forecast: string };
+  schedule: { income: string; expense: string; net: string };
+  flow: { month: string; in: string; out: string }[];
+  calendar: { id: string; number: string; type: OrderType; concept: string; projectId: string; projectName: string; companyId: string | null; date: string; balance: string; state: OrderState }[];
+}
 export interface DocVersion { id: string; documentId: string; version: number; fileName: string; mime: string; size: number; uploadedAt: string }
 export interface DocumentRow { id: string; projectId: string; kind: DocumentKind; name: string; required: boolean; dueDate: string | null; currentVersion: number; versions: DocVersion[] }
 
@@ -76,7 +98,7 @@ export interface ProjectDetail extends ProjectRow {
   members: MemberRow[];
   documents: DocumentRow[];
   cutoff?: string;
-  metrics?: Metrics;
+  metrics?: Metrics & { committed?: string };
   instalments?: InstalmentRow[];
   bills?: BillRow[];
   payments?: PaymentRow[];
@@ -112,7 +134,8 @@ export interface QuoteDetail extends Omit<QuoteRow, 'clientName' | 'opportunityN
   opportunity: { id: string; name: string; stage: OppStage } | null; contract: { id: string; code: string; status: ContractStatus } | null;
   versions: { id: string; version: number; status: QuoteStatus; state: QuoteStatus; total: string; issueDate: string; validUntil: string }[];
 }
-export interface TeamMember { id: string; name: string; specialty: string | null; email: string | null; taxId: string | null; active: boolean }
+export type Engagement = 'CONTRACTOR' | 'EMPLOYEE' | 'VENDOR' | 'OTHER';
+export interface TeamMember { id: string; name: string; specialty: string | null; email: string | null; taxId: string | null; active: boolean; engagement?: Engagement; paidCop?: string; paidUsd?: string }
 
 export interface ReceivablesData {
   currency: Currency; cutoff: string;

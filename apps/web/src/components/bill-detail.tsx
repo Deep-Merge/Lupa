@@ -1,6 +1,7 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
+import Link from 'next/link';
 import useSWR from 'swr';
 import { useTranslations } from 'next-intl';
 import { Banknote, CheckCircle2, Download, ExternalLink, Eye, FilePlus2, FileText, HandCoins, Lock, Pencil, Printer, RefreshCw, Trash2, Upload } from 'lucide-react';
@@ -10,6 +11,7 @@ import { cleanMoney, useForm } from '@/lib/form';
 import { todayBogota, useErrorText, useFmt, usePrefs, useToast } from '@/lib/providers';
 import type { BillDetail, BillDocType, BillRow, BillStatus, CommitmentRow, CommitmentStatus } from '@/lib/types';
 import { MoneyInput, PaymentDrawer } from './forms';
+import { OrderBadge } from './orders';
 import { PaymentActions } from './payment-actions';
 import { Badge, BillBadge, Dialog, Drawer, Field, FormError, Grid, PaymentBadge, Segmented, Skeleton } from './ui';
 import { DateInput } from './date-input';
@@ -216,6 +218,24 @@ export function BillDialog({ id, onClose, onChanged, canBill, canPay, canCollect
                 </div>
               )}
             </section>
+
+            {!!b.orders?.length && (
+              <section>
+                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
+                  <span className="card-t">{t('ordersT')}</span>
+                  {Number(b.reserved ?? 0) > 0 && <span className="sub num" style={{ fontSize: 12.5 }}>{t('reserved', { amount: fmt.money(b.reserved!, c) })}</span>}
+                </div>
+                {b.orders.map((o) => (
+                  <Link key={o.id} href={`/orders?type=INCOME&open=${o.id}`} className="sup-row plain" style={{ textDecoration: 'none', color: 'inherit' }}>
+                    <span style={{ flex: 1, minWidth: 0 }}>
+                      <span style={{ display: 'block', fontWeight: 600, fontSize: 13.5 }}><span className="num">{o.number}</span> · {o.concept}</span>
+                      <span className="sub num" style={{ fontSize: 12.5 }}>{fmt.money(o.amount, c)} · {t('balance')} {fmt.money(o.balance, c)}{o.scheduledDate ? ` · ${fmt.date(o.scheduledDate)}` : ''}</span>
+                    </span>
+                    <OrderBadge state={o.state} />
+                  </Link>
+                ))}
+              </section>
+            )}
 
             {(live || b.commitments.length > 0) && (
               <section>

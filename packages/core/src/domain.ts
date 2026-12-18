@@ -49,7 +49,17 @@ export interface Expense {
   projectId: string;
   amount: Amount;
   date: Day;
-  status: 'PENDING' | 'APPROVED' | 'REJECTED';
+  status: ExpenseStatus;
+  reversalDate?: Day | null;
+}
+
+export type ExpenseStatus = 'PENDING' | 'PAID' | 'REVERSED';
+
+/** Effective cost at a cut-off: paid and dated on or before it; a reversal counts from its own date. */
+export function effectiveCost(e: Pick<Expense, 'status' | 'date' | 'reversalDate'>, cutoff: Day): boolean {
+  if (e.date > cutoff) return false;
+  if (e.status === 'PAID') return true;
+  return e.status === 'REVERSED' && !!e.reversalDate && e.reversalDate > cutoff;
 }
 
 /** Only confirmed or reconciled payments count. Recorded ones wait; reversed ones never count. */
@@ -151,7 +161,7 @@ export function metrics(l: Ledger, cutoff: Day): Metrics {
   const applied = sum(issued, (i) => credits(i, l.payments, cutoff));
   const receivable = sum(issued, (i) => balance(i, l.payments, cutoff));
   const overdue = sum(issued.filter((i) => i.dueDate < cutoff), (i) => balance(i, l.payments, cutoff));
-  const cost = sum(l.expenses.filter((e) => ids.has(e.projectId) && e.status === 'APPROVED' && e.date <= cutoff), (e) => e.amount);
+  const cost = sum(l.expenses.filter((e) => ids.has(e.projectId) && effectiveCost(e, cutoff)), (e) => e.amount);
   const paidOut = sum(outflow, (p) => p.amount);
 
   const aging = Object.fromEntries(AGING_BUCKETS.map((b) => [b, new Decimal(0)])) as Record<AgingBucket, Decimal>;

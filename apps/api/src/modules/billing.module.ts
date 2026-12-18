@@ -10,10 +10,11 @@ import {
   BILL_ACTION_FLOW, D, billActions, billCollection, checkBill, checkBillAction, checkBillDraft, checkBillEdit, checkBillNumber, checkCommitment, checkInstalment,
   commitmentState, credits, balance as instBalance, formatMoney, issueDates, nextBillNumber, type BillAction, type BillStatus, type CompanyScope, type Locale,
 } from '@lupa/core';
-import { billSupports, bills, clients, commitments, companies, contracts, deliverables, documentVersions, documents, instalments, payments, projects, users } from '../db/schema.js';
+import { billSupports, bills, clients, commitments, orders, companies, contracts, deliverables, documentVersions, documents, instalments, payments, projects, users } from '../db/schema.js';
 import { Area, AuditService, InScope, type AuthUser, type Db, fail, inScope, notFound, todayBogota } from '../common/common.js';
 import { DayStr, LedgerService, Money, MoneyOpt, patchOf } from '../common/ledger.js';
 import { amountInWords } from '../common/words.js';
+import { billReserved, withSettlement } from '../common/orders.js';
 import { PDF_MAX, checkPdf, storeVersion, uploadDir, type UploadedFileLike } from './documents.module.js';
 
 const InstalmentIn = z.object({
@@ -189,6 +190,8 @@ export class BillingController {
       payments: pays.filter((x) => x.direction === 'IN'),
       commitments: coms.map(({ c, ownerName }) => ({ ...c, ownerName, state: commitmentState(c, cutoff) })),
       deliverables: dels,
+      orders: await withSettlement(this.db, await this.db.select().from(orders).where(eq(orders.billId, id))),
+      reserved: await billReserved(this.db, id),
     };
   }
 
@@ -251,7 +254,7 @@ export class BillingController {
     const { b: cur, p } = await this.bill(u, scope, id);
     const pays = await this.db.select().from(payments).where(and(eq(payments.instalmentId, cur.instalmentId), ne(payments.status, 'REVERSED')));
     const dels = action === 'issue' ? await this.db.select({ status: deliverables.status }).from(deliverables).where(eq(deliverables.instalmentId, cur.instalmentId)) : [];
-    fail(checkBillAction(cur, action, { deliverables: dels, filingNumber: b.filingNumber ?? null, reason: b.reason ?? null, applied: sumGross(pays).toFixed(2), reserved: '0' }));
+    fail(checkBillAction(cur, action, { deliverables: dels, filingNumber: b.filingNumber ?? null, reason: b.reason ?? null, applied: sumGross(pays).toFixed(2), reserved: action === 'cancel' ? await billReserved(this.db, cur.id) : '0' }));
     const to = BILL_ACTION_FLOW[action].to;
     const today = todayBogota();
     const out = await this.db.transaction(async (tx) => {

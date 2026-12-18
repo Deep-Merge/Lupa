@@ -7,7 +7,7 @@ import useSWR from 'swr';
 import { AnimatePresence, motion } from 'motion/react';
 import { useTranslations } from 'next-intl';
 import { ArrowLeft, Banknote, Coins, Download, FilePlus2, FileText, Pencil, Plus, ReceiptText, Scale, UploadCloud, Users, Wallet } from 'lucide-react';
-import { canWrite, seesMoney, type Currency } from '@lupa/core';
+import { canApprove, canView, canWrite, seesMoney, type Currency } from '@lupa/core';
 import { api, withCompany } from '@/lib/api';
 import { useForm } from '@/lib/form';
 import { todayBogota, useErrorText, useFmt, useToast } from '@/lib/providers';
@@ -18,7 +18,7 @@ import { ExpenseDrawer, InstalmentDrawer, PaymentDrawer, TeamPaymentDrawer, Uplo
 import { PaymentActions } from '@/components/payment-actions';
 import { ProjectDrawer } from '@/components/project-form';
 import { IndicatorCards, IndicatorDialog } from '@/components/indicators';
-import { ActivitiesTab, ChangesTab, DeliverablesTab, HistoryTab, OrdersSoon, ProfitabilityTab, ResourcesTab, RisksTab } from '@/components/project-tabs';
+import { ActivitiesTab, ChangesTab, DeliverablesTab, HistoryTab, OrdersTab, ProfitabilityTab, ResourcesTab, RisksTab } from '@/components/project-tabs';
 import { Badge, BillBadge, DataTable, Dialog, Empty, ErrorState, Fade, Field, FormError, Grid, Item, KpiCard, Kv, LoadingCards, PaymentBadge, Progress, RiskBadge, Segmented, Stagger, StateBadge, Tabs } from '@/components/ui';
 import { Select } from '@/components/select';
 import { DateInput } from '@/components/date-input';
@@ -102,7 +102,7 @@ export default function ProjectPage({ params }: { params: Promise<{ id: string }
             <Segmented<FinTab> size="sm" value={fin} onChange={(f) => go('finance', f)}
               options={(['collections', 'orders', 'movements', 'profitability'] as const).map((f) => ({ value: f, label: t(`finance.${f}`) }))} />
             {fin === 'collections' && <Billing p={p} onChange={() => mutate()} canBill={can('billing')} canPay={can('payments')} canCollect={can('receivables')} />}
-            {fin === 'orders' && <OrdersSoon />}
+            {fin === 'orders' && <OrdersTab p={p} canView={!!role && canView(role, 'orders')} canOrder={can('orders')} approver={!!role && canApprove(role)} onChange={() => mutate()} />}
             {fin === 'movements' && <Costs p={p} onChange={() => mutate()} canEdit={can('costs')} />}
             {fin === 'profitability' && <ProfitabilityTab p={p} />}
           </div>

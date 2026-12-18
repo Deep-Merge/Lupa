@@ -139,7 +139,7 @@ async function main() {
     [rad, 2, '2500000', '2026-10-31', 'NOM-1031-CP'], [rad, 2, '2500000', '2026-12-10', 'NOM-1210-CP'],
   ];
   for (const [project, m, amount, date, reference] of teamPay) {
-    const [e] = await db.insert(s.expenses).values({ projectId: project.id, category: 'STAFF', description: `Honorarios ${T[m].name}`, payee: T[m].name, teamMemberId: T[m].id, amount, date, status: 'APPROVED' }).returning();
+    const [e] = await db.insert(s.expenses).values({ projectId: project.id, category: 'STAFF', description: `Honorarios ${T[m].name}`, payee: T[m].name, teamMemberId: T[m].id, amount, date, status: 'PAID' }).returning();
     await db.insert(s.payments).values({ projectId: project.id, direction: 'OUT', expenseId: e.id, teamMemberId: T[m].id, amount, withholding: '0', date, reference, status: 'CONFIRMED', method: 'Transferencia', createdBy: fin.id });
   }
   const other: [typeof pgn, typeof s.expenses.$inferInsert['category'], string, string, string, string][] = [
@@ -149,7 +149,7 @@ async function main() {
     [mx, 'THIRD_PARTY', 'Consultor local en Ciudad de México', 'Consultor local', '4000', '2026-11-20'],
   ];
   for (const [project, category, description, payee, amount, date] of other) {
-    const [e] = await db.insert(s.expenses).values({ projectId: project.id, category, description, payee, amount, date, status: 'APPROVED' }).returning();
+    const [e] = await db.insert(s.expenses).values({ projectId: project.id, category, description, payee, amount, date, status: 'PAID' }).returning();
     await db.insert(s.payments).values({ projectId: project.id, direction: 'OUT', expenseId: e.id, amount, withholding: '0', date, reference: `EGR-${project.code}-${date.replace(/-/g, '')}`, status: 'CONFIRMED', method: 'Transferencia', createdBy: fin.id });
   }
 

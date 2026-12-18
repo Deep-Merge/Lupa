@@ -9,11 +9,12 @@ import { checkReceipt, grossApplied, type Currency } from '@lupa/core';
 import { api } from '@/lib/api';
 import { cleanMoney, useForm } from '@/lib/form';
 import { todayBogota, useFmt } from '@/lib/providers';
-import type { BillRow, DocumentRow, ProjectRow, TeamMember } from '@/lib/types';
+import type { BillRow, DocumentRow, ExpenseCategory, OrderRow, ProjectRow, TeamMember, VendorRow } from '@/lib/types';
 import { Drawer, Field, FormError, Grid, Segmented, ease } from './ui';
 import { Select } from './select';
 import { DateInput } from './date-input';
 
+export { Footer as FormFooter };
 export const METHODS = ['Transferencia', 'Consignación', 'Efectivo', 'Otro'] as const;
 
 /** A money input that keeps what the person types and sends a clean decimal. */
@@ -36,7 +37,7 @@ function Footer({ busy, onCancel, form }: { busy: boolean; onCancel(): void; for
   );
 }
 
-function ProjectPicker({ value, onChange, error }: { value: string; onChange(id: string): void; error?: string }) {
+export function ProjectPicker({ value, onChange, error }: { value: string; onChange(id: string): void; error?: string }) {
   const t = useTranslations('common');
   const { data } = useSWR<ProjectRow[]>('/projects');
   return (
@@ -84,7 +85,7 @@ export function PaymentDrawer({ open, onClose, projectId: fixed, billId: preset,
   const ts = useTranslations('enums.paymentStatus');
   const te = useTranslations('errors');
   const fmt = useFmt();
-  const blank = () => ({ projectId: fixed ?? '', billId: preset ?? '', amount: '', retefuente: '', reteica: '', reteiva: '', date: todayBogota(), reference: '', method: 'Transferencia', notes: '', status: 'RECORDED' as 'RECORDED' | 'CONFIRMED' });
+  const blank = () => ({ projectId: fixed ?? '', billId: preset ?? '', orderId: '', amount: '', retefuente: '', reteica: '', reteiva: '', date: todayBogota(), reference: '', method: 'Transferencia', notes: '', status: 'RECORDED' as 'RECORDED' | 'CONFIRMED' });
   const f = useForm(blank());
   useEffect(() => { if (open) f.setValues(blank()); }, [open, fixed, preset]); // eslint-disable-line react-hooks/exhaustive-deps
   const v = f.values;
@@ -94,11 +95,18 @@ export function PaymentDrawer({ open, onClose, projectId: fixed, billId: preset,
   useEffect(() => { if (fromBill && !v.projectId) f.set('projectId', fromBill.projectId); }, [fromBill]); // eslint-disable-line react-hooks/exhaustive-deps
   const open_ = (bills ?? []).filter((b) => b.status !== 'DRAFT' && b.status !== 'CANCELLED' && (Number(b.balance) > 0 || b.id === v.billId));
   const bill = open_.find((b) => b.id === v.billId);
+  // Approved income orders on this bill: they reserve part of its balance.
+  const { data: orderRows } = useSWR<OrderRow[]>(open && v.projectId && v.billId ? `/orders?type=INCOME&projectId=${v.projectId}` : null, { shouldRetryOnError: false });
+  const orders = (orderRows ?? []).filter((o) => o.billId === v.billId && (o.status === 'APPROVED' || o.status === 'SCHEDULED') && Number(o.balance) > 0);
+  const order = orders.find((o) => o.id === v.orderId);
+  const reserved = orders.filter((o) => o.id !== v.orderId).reduce((a, o) => a + Number(o.balance), 0).toFixed(2);
   const currency: Currency = bill?.currency ?? bills?.[0]?.currency ?? 'COP';
   const money = (x: string) => (x ? cleanMoney(x, currency) : '0');
   const w = { retefuente: money(v.retefuente), reteica: money(v.reteica), reteiva: money(v.reteiva) };
   const gross = Number(grossApplied(money(v.amount), w));
-  const rule = bill ? checkReceipt({ amount: money(v.amount), date: v.date, ...w }, { issueDate: bill.issueDate, balance: bill.balance ?? bill.amount }, todayBogota()) : null;
+  const receiptRule = bill ? checkReceipt({ amount: money(v.amount), date: v.date, ...w }, { issueDate: bill.issueDate, balance: bill.balance ?? bill.amount, reservedByOthers: reserved }, todayBogota()) : null;
+  const rule = order && gross > Number(order.balance) ? 'settlementExceeded'
+    : receiptRule === 'overpayment' && !order && bill && gross <= Number(bill.balance) ? 'reservedByOrder' : receiptRule;
   const left = bill ? Math.max(0, Number(bill.balance) - gross) : 0;
   const tone = rule && gross > 0 ? 'berry' : 'teal';
   return (
@@ -106,21 +114,24 @@ export function PaymentDrawer({ open, onClose, projectId: fixed, billId: preset,
       <form id="pay" style={{ display: 'grid', gap: 18 }} onSubmit={async (e) => {
         e.preventDefault();
         const ok = await f.submit(() => api('/payments', { body: {
-          projectId: v.projectId, direction: 'IN', instalmentId: bill?.instalmentId ?? null, amount: money(v.amount), ...w,
+          projectId: v.projectId, direction: 'IN', instalmentId: bill?.instalmentId ?? null, orderId: v.orderId || null, amount: money(v.amount), ...w,
           date: v.date, reference: v.reference, method: v.method || null, notes: v.notes || null, confirmed: v.status === 'CONFIRMED',
         } }), tc('created'));
         if (ok) { onDone(); onClose(); }
       }}>
-        {!fixed && <ProjectPicker value={v.projectId} onChange={(id) => { f.set('projectId', id); f.set('billId', ''); }} error={f.errors.projectId} />}
+        {!fixed && <ProjectPicker value={v.projectId} onChange={(id) => { f.set('projectId', id); f.set('billId', ''); f.set('orderId', ''); }} error={f.errors.projectId} />}
         <Grid>
           <Field label={t('bill')} error={f.errors.instalmentId}>
-            <Select required value={v.billId} onChange={(e) => f.set('billId', e.target.value)} disabled={!bills}>
+            <Select required value={v.billId} onChange={(e) => { f.set('billId', e.target.value); f.set('orderId', ''); }} disabled={!bills}>
               <option value="" disabled>—</option>
               {open_.map((b) => <option key={b.id} value={b.id}>{b.number} · {fmt.money(b.balance ?? b.amount, b.currency ?? currency)}</option>)}
             </Select>
           </Field>
-          <Field label={t('order')} hint={t('ordersLater')}>
-            <Select value="" disabled onChange={() => undefined}><option value="">{t('orderDirect')}</option></Select>
+          <Field label={t('order')} hint={orders.length ? t('ordersLater') : undefined}>
+            <Select value={v.orderId} disabled={!orders.length} onChange={(e) => f.set('orderId', e.target.value)}>
+              <option value="">{t('orderDirect')}</option>
+              {orders.map((o) => <option key={o.id} value={o.id}>{o.number} · {fmt.money(o.balance, currency)}</option>)}
+            </Select>
           </Field>
         </Grid>
         <Grid>
@@ -162,35 +173,64 @@ export function PaymentDrawer({ open, onClose, projectId: fixed, billId: preset,
 
 /* ───────── Expense ───────── */
 
-const CATEGORIES = ['INFRASTRUCTURE', 'THIRD_PARTY', 'TOOLS', 'STAFF', 'OTHER'] as const;
+const CATEGORIES: ExpenseCategory[] = ['INFRASTRUCTURE', 'THIRD_PARTY', 'TOOLS', 'STAFF', 'OTHER'];
 
-export function ExpenseDrawer({ open, onClose, projectId: fixed, onDone }: { open: boolean; onClose(): void; projectId?: string; onDone(): void }) {
+/** A cost: pending (a note to pay) or paid (with its reference, recorded with its outgoing payment). */
+export function ExpenseDrawer({ open, onClose, projectId: fixed, category, onDone }: { open: boolean; onClose(): void; projectId?: string; category?: ExpenseCategory; onDone(): void }) {
   const t = useTranslations('costs');
   const tc = useTranslations('common');
   const te = useTranslations('enums.expenseCategory');
-  const blank = () => ({ projectId: fixed ?? '', category: 'INFRASTRUCTURE' as (typeof CATEGORIES)[number], description: '', payee: '', amount: '', date: todayBogota() });
+  const ts = useTranslations('enums.expenseStatus');
+  const tm = useTranslations('enums.method');
+  const blank = () => ({ projectId: fixed ?? '', category: category ?? 'INFRASTRUCTURE' as ExpenseCategory, description: '', vendorId: '', payee: '', amount: '', date: todayBogota(), status: 'PAID' as 'PENDING' | 'PAID', reference: '', method: 'Transferencia', notes: '' });
   const f = useForm(blank());
-  useEffect(() => { if (open) f.setValues(blank()); }, [open, fixed]); // eslint-disable-line react-hooks/exhaustive-deps
-  const { data: project } = useSWR<ProjectRow>(open && f.values.projectId ? `/projects/${f.values.projectId}` : null);
+  useEffect(() => { if (open) { f.setValues(blank()); f.setFormError(null); } }, [open, fixed, category]); // eslint-disable-line react-hooks/exhaustive-deps
+  const v = f.values;
+  const { data: project } = useSWR<ProjectRow>(open && v.projectId ? `/projects/${v.projectId}` : null);
+  const { data: vendors } = useSWR<VendorRow[]>(open ? '/vendors' : null);
   const currency: Currency = project?.currency ?? 'COP';
+  const paid = v.status === 'PAID';
   return (
-    <Drawer open={open} onClose={onClose} title={t('newExpense')} footer={<Footer busy={f.busy} onCancel={onClose} form="exp" />}>
+    <Drawer open={open} onClose={onClose} title={t('newExpense')} sub={paid ? t('paidHint') : t('pendingHint')} width={600} footer={<Footer busy={f.busy} onCancel={onClose} form="exp" />}>
       <form id="exp" style={{ display: 'grid', gap: 18 }} onSubmit={async (e) => {
         e.preventDefault();
-        const v = f.values;
-        const ok = await f.submit(() => api('/expenses', { body: { ...v, payee: v.payee || null, amount: cleanMoney(v.amount, currency), status: 'APPROVED' } }), tc('created'));
+        const vendor = vendors?.find((x) => x.id === v.vendorId);
+        const ok = await f.submit(() => api('/expenses', { body: {
+          projectId: v.projectId, category: v.category, description: v.description, vendorId: v.vendorId || null, payee: vendor?.name ?? (v.payee || null),
+          amount: cleanMoney(v.amount, currency), date: v.date, status: v.status, reference: paid ? v.reference : (v.reference || null), method: paid ? v.method : null, notes: v.notes || null,
+        } }), tc('created'));
         if (ok) { onDone(); onClose(); }
       }}>
-        {!fixed && <ProjectPicker value={f.values.projectId} onChange={(id) => f.set('projectId', id)} error={f.errors.projectId} />}
-        <Field label={t('category')}>
-          <Select value={f.values.category} onChange={(e) => f.set('category', e.target.value as (typeof CATEGORIES)[number])}>{CATEGORIES.map((c) => <option key={c} value={c}>{te(c)}</option>)}</Select>
+        {!fixed && <ProjectPicker value={v.projectId} onChange={(id) => f.set('projectId', id)} error={f.errors.projectId} />}
+        <Field label={t('statusLabel')}>
+          <Segmented<'PENDING' | 'PAID'> size="sm" slide={false} value={v.status} onChange={(x) => f.set('status', x)} options={(['PAID', 'PENDING'] as const).map((x) => ({ value: x, label: ts(x) }))} />
         </Field>
-        <Field label={t('description')} error={f.errors.description}><input className="input" required minLength={2} value={f.values.description} onChange={(e) => f.set('description', e.target.value)} /></Field>
-        <Field label={t('payee')} optional><input className="input" value={f.values.payee} onChange={(e) => f.set('payee', e.target.value)} /></Field>
         <Grid>
-          <Field label={tc('amount')} error={f.errors.amount}><MoneyInput currency={currency} value={f.values.amount} onChange={(v) => f.set('amount', v)} /></Field>
-          <Field label={tc('date')} error={f.errors.date}><DateInput required value={f.values.date} onChange={(e) => f.set('date', e.target.value)} /></Field>
+          <Field label={t('category')}>
+            <Select value={v.category} onChange={(e) => f.set('category', e.target.value as ExpenseCategory)}>{CATEGORIES.map((c) => <option key={c} value={c}>{te(c)}</option>)}</Select>
+          </Field>
+          <Field label={t('vendor')} optional>
+            <Select value={v.vendorId} onChange={(e) => f.set('vendorId', e.target.value)}>
+              <option value="">{t('noVendor')}</option>
+              {vendors?.filter((x) => x.active).map((x) => <option key={x.id} value={x.id}>{x.name}</option>)}
+            </Select>
+          </Field>
         </Grid>
+        <Field label={t('description')} error={f.errors.description}><input className="input" required minLength={2} value={v.description} onChange={(e) => f.set('description', e.target.value)} /></Field>
+        {!v.vendorId && <Field label={t('payee')} optional><input className="input" value={v.payee} onChange={(e) => f.set('payee', e.target.value)} /></Field>}
+        <Grid>
+          <Field label={tc('amount')} error={f.errors.amount}><MoneyInput currency={currency} value={v.amount} onChange={(x) => f.set('amount', x)} /></Field>
+          <Field label={tc('date')} error={f.errors.date}><DateInput required max={paid ? todayBogota() : undefined} value={v.date} onChange={(e) => f.set('date', e.target.value)} /></Field>
+        </Grid>
+        {paid && (
+          <Grid>
+            <Field label={t('reference')} hint={t('referenceHint')} error={f.errors.reference}><input className="input" required minLength={2} value={v.reference} onChange={(e) => f.set('reference', e.target.value)} /></Field>
+            <Field label={t('method')}>
+              <Select value={v.method} onChange={(e) => f.set('method', e.target.value)}>{METHODS.map((m) => <option key={m} value={m}>{tm(m)}</option>)}</Select>
+            </Field>
+          </Grid>
+        )}
+        <Field label={tc('notes')} optional><textarea className="textarea" rows={2} value={v.notes} onChange={(e) => f.set('notes', e.target.value)} /></Field>
         <FormError text={f.formError} />
       </form>
     </Drawer>

@@ -72,11 +72,12 @@ export function Counter({ value, format }: { value: number; format: (n: number) 
 
 /* ───────── Badges for computed states ───────── */
 
-const tone = (x: string): '' | 'teal' | 'berry' | 'amber' => {
-  if (x === 'teal' || x === 'berry' || x === 'amber') return x;
-  if (['PAID', 'ACCEPTED', 'RECONCILED', 'ACTIVE', 'APPROVED', 'LOW', 'CONFIRMED'].includes(x)) return 'teal';
+const tone = (x: string): '' | 'teal' | 'berry' | 'amber' | 'blue' => {
+  if (x === 'teal' || x === 'berry' || x === 'amber' || x === 'blue') return x;
+  if (['PAID', 'ACCEPTED', 'RECONCILED', 'ACTIVE', 'APPROVED', 'LOW', 'CONFIRMED', 'SETTLED'].includes(x)) return 'teal';
   if (['OVERDUE', 'OBSERVED', 'REVERSED', 'HIGH', 'SUSPENDED', 'REJECTED', 'CANCELLED'].includes(x)) return 'berry';
-  if (['PARTIAL', 'FILED', 'MEDIUM', 'PENDING', 'INVITED', 'ISSUED', 'PAUSED'].includes(x)) return 'amber';
+  if (['PARTIAL', 'FILED', 'MEDIUM', 'PENDING', 'INVITED', 'ISSUED', 'PAUSED', 'REQUESTED', 'PARTLY_PAID'].includes(x)) return 'amber';
+  if (['SCHEDULED'].includes(x)) return 'blue';
   return '';
 };
 export function Badge({ value, label, plain }: { value: string; label: ReactNode; plain?: boolean }) {

@@ -47,11 +47,11 @@ export const NAV: { group: 'general' | 'commercial' | 'operations' | 'finance' |
   ] },
   { group: 'finance', items: [
     { href: '/billing', key: 'billing', icon: ReceiptText, area: 'billing' },
-    { href: '/orders', key: 'orders', icon: ClipboardCheck },
+    { href: '/orders', key: 'orders', icon: ClipboardCheck, area: 'orders' },
     { href: '/payments', key: 'payments', icon: Banknote, area: 'payments' },
     { href: '/receivables', key: 'receivables', icon: Coins, area: 'receivables' },
     { href: '/costs', key: 'costs', icon: Wallet, area: 'costs' },
-    { href: '/treasury', key: 'treasury', icon: Landmark },
+    { href: '/treasury', key: 'treasury', icon: Landmark, area: 'treasury' },
   ] },
   { group: 'admin', items: [
     { href: '/reports', key: 'reports', icon: BarChart3 },

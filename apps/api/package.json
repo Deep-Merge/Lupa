@@ -25,7 +25,8 @@
     "db:migrate": "drizzle-kit migrate",
     "db:seed": "tsx --env-file=.env src/db/seed.ts",
     "db:seed:sales": "tsx --env-file=.env src/db/seed-sales.ts",
-    "db:seed:ops": "tsx --env-file=.env src/db/seed-ops.ts"
+    "db:seed:ops": "tsx --env-file=.env src/db/seed-ops.ts",
+    "db:seed:spend": "tsx --env-file=.env src/db/seed-spend.ts"
   },
   "dependencies": {
     "@lupa/core": "*",

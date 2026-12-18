@@ -11,8 +11,9 @@ import { DELIVERABLE_STATUSES, PROJECT_ROLES, type DeliverableStatus, type Proje
 import { api } from '@/lib/api';
 import { cleanMoney, useForm } from '@/lib/form';
 import { todayBogota, useErrorText, useFmt, useToast } from '@/lib/providers';
-import type { ChangeBilling, ChangeRow, ChangeStatus, ChangeType, DeliverableRow, HistoryRow, HourRow, MemberRow, ProjectDetail, Risk, RiskRow, TaskRow, User } from '@/lib/types';
+import type { ChangeBilling, ChangeRow, ChangeStatus, ChangeType, DeliverableRow, HistoryRow, HourRow, MemberRow, OrderRow, ProjectDetail, Risk, RiskRow, TaskRow, User } from '@/lib/types';
 import { MoneyInput } from './forms';
+import { OrderDialog, OrderForm, OrdersTable, type OrderFormValue } from './orders';
 import { Badge, DataTable, Dialog, Drawer, Empty, Field, FormError, Grid, Item, KpiCard, LoadingCards, Segmented, Stagger } from './ui';
 import { Select } from './select';
 import { DateInput } from './date-input';
@@ -520,23 +521,43 @@ export function ProfitabilityTab({ p }: { p: ProjectDetail }) {
   const n = Number;
   const planned = n(p.amount ?? 0) - n(m.costBudget);
   const marginPct = n(p.amount ?? 0) > 0 ? Math.round((planned / n(p.amount)) * 1000) / 10 : null;
-  const avail = n(m.costBudget) - n(m.paidOut);
+  const avail = n(m.costBudget) - n(m.paidOut) - n(m.committed ?? 0);
   return (
     <Stagger style={{ display: 'grid', gap: 18 }}>
       <div className="grid-kpi">
         <Item><KpiCard main label={t('planned')} value={<span className="num" style={{ color: planned < 0 ? 'var(--berry)' : undefined }}>{fmt.compact(planned, p.currency)}</span>} note={`${t('plannedHint')}${marginPct !== null ? ` · ${t('margin')} ${marginPct}%` : ''}`} /></Item>
         <Item><KpiCard label={t('netCash')} value={<span className="num" style={{ color: n(m.cash) < 0 ? 'var(--berry)' : undefined }}>{fmt.compact(m.cash, p.currency)}</span>} note={t('cashNote')} /></Item>
         <Item><KpiCard label={t('paidCosts')} value={<span className="num">{fmt.compact(m.paidOut, p.currency)}</span>} note={t('budgetNote', { v: fmt.compact(m.costBudget, p.currency) })} /></Item>
-        <Item><KpiCard label={t('budgetAvail')} value={<span className="num" style={{ color: avail < 0 ? 'var(--berry)' : undefined }}>{fmt.compact(avail, p.currency)}</span>} note={`${t('committed')}: —`} /></Item>
+        <Item><KpiCard label={t('budgetAvail')} value={<span className="num" style={{ color: avail < 0 ? 'var(--berry)' : undefined }}>{fmt.compact(avail, p.currency)}</span>} note={`${t('committed')}: ${fmt.compact(m.committed ?? 0, p.currency)}`} /></Item>
       </div>
       <Item><p className="hint" style={{ margin: 0 }}>{t('notAccounting')}</p></Item>
     </Stagger>
   );
 }
 
-export function OrdersSoon() {
+/** The project's payment orders: requests against its budget and collections scheduled on its invoices. */
+export function OrdersTab({ p, canView, canOrder, approver, onChange }: { p: ProjectDetail; canView: boolean; canOrder: boolean; approver: boolean; onChange(): void }) {
   const t = useTranslations('projects');
-  return <div className="card"><div className="soon"><span className="soon-ico"><FileText size={22} /></span><p style={{ margin: 0, maxWidth: 420 }}>{t('ordersSoon')}</p></div></div>;
+  const to = useTranslations('orders');
+  const { data, mutate } = useSWR<OrderRow[]>(canView ? `/orders?projectId=${p.id}` : null);
+  const [open, setOpen] = useState<string | null>(null);
+  const [form, setForm] = useState<OrderFormValue | null>(null);
+  const changed = () => { mutate(); onChange(); };
+  if (!canView) return <div className="card"><div className="soon"><span className="soon-ico"><FileText size={22} /></span><p style={{ margin: 0, maxWidth: 420 }}>{t('ordersSoon')}</p></div></div>;
+  if (!data) return <LoadingCards n={2} h={80} />;
+  return (
+    <div style={{ display: 'grid', gap: 14 }}>
+      {canOrder && (
+        <div style={{ display: 'flex', gap: 8, justifyContent: 'flex-end', flexWrap: 'wrap' }}>
+          {approver && <button className="btn btn-ghost btn-sm" onClick={() => setForm({ mode: 'new', type: 'INCOME', projectId: p.id })}><Plus size={14} />{to('newIncome')}</button>}
+          <button className="btn btn-primary btn-sm" onClick={() => setForm({ mode: 'new', type: 'EXPENSE', projectId: p.id })}><Plus size={14} />{to('newExpense')}</button>
+        </div>
+      )}
+      {data.length === 0 ? <div className="card"><Empty text={t('ordersEmpty')} /></div> : <OrdersTable rows={data} project={false} onOpen={(o) => setOpen(o.id)} />}
+      <OrderDialog id={open} onClose={() => setOpen(null)} onChanged={changed} />
+      <OrderForm value={form} onClose={() => setForm(null)} onDone={(o) => { changed(); setOpen(o.id); }} />
+    </div>
+  );
 }
 
 /* ───────── History ───────── */

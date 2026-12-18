@@ -11,6 +11,7 @@ import {
   Area, AuditService, InScope, type AuthUser, type Db, fail, inScope, notFound, RuleException, todayBogota, uniqueViolation,
 } from '../common/common.js';
 import { activeCompany, clientInScope } from './clients.module.js';
+import { projectSpend } from '../common/orders.js';
 import { Cur, DayStr, LedgerService, Money, hideMoney, withState, patchOf } from '../common/ledger.js';
 import { loadIndicators } from './ops.module.js';
 
@@ -106,7 +107,7 @@ export class ProjectsController {
     return {
       ...base,
       cutoff,
-      metrics: metrics(l, cutoff),
+      metrics: { ...metrics(l, cutoff), committed: (await projectSpend(this.db, id)).committed },
       instalments: l.instalments.sort((a, b) => a.dueDate.localeCompare(b.dueDate)).map((i) => withState(i, l.payments, cutoff)),
       bills: bs.map((b) => ({ ...b, supports: supports.filter((s) => s.bill_supports.billId === b.id).map((s) => s.bill_supports) })),
       payments: l.payments.sort((a, b) => b.date.localeCompare(a.date)).map((p) => ({ ...p, teamMemberName: memberName(p.teamMemberId) })),
