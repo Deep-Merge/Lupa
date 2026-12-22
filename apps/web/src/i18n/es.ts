@@ -29,7 +29,15 @@ const es = {
   auth: {
     welcome: 'Bienvenido a Lupa', tagline: 'El dinero de cada proyecto, claro y en un solo lugar.',
     heroKicker: 'Gestión integral de proyectos', heroA: 'Cada proyecto,', heroB: 'bajo control.', heroSub: 'Comercial, operación y finanzas en un solo lugar: de la oportunidad al recaudo.',
-    tileReceivable: 'Cartera por cobrar', tileProgress: 'Avance operativo', tileCash: 'Recibido en banco',
+    toastTitle: 'Pago recibido', chipLabel: 'Avance contractual', tour: 'Recorrido por Lupa',
+    scene: {
+      finance: { tab: 'inicio', title: 'El dinero, claro y al día', text: 'Cartera, caja neta y márgenes a la fecha de corte, por empresa y en cada moneda.' },
+      projects: { tab: 'proyectos', title: 'Cada proyecto, con sus cuatro indicadores', text: 'Avance operativo, contractual, financiero y presupuestal, con el riesgo a la vista.' },
+      alerts: { tab: 'notificaciones', title: 'Alertas antes de que sea tarde', text: 'Cobros vencidos, licencias por renovar, órdenes por aprobar y tickets fuera de SLA.' },
+    },
+    k: { receivable: 'Por cobrar', received: 'Recibido', cash: 'Caja neta', overdue: 'vencido', margin: 'margen', flow: 'Entradas y salidas' },
+    p: { project: 'Proyecto', ops: 'Operativo', contract: 'Contractual', finance: 'Financiero', budget: 'Presupuesto' },
+    a: { overdue: 'Cobro vencido hace 12 días', licence: 'Licencia vence en 30 días', order: 'Orden pendiente de aprobación', ticket: 'Ticket fuera de SLA' },
     email: 'Correo electrónico', password: 'Contraseña', signIn: 'Ingresar', signingIn: 'Ingresando…', forgot: '¿Olvidó su contraseña?',
     mfaTitle: 'Verificación en dos pasos', mfaText: 'Escriba el código de 6 dígitos de su aplicación de autenticación.', code: 'Código', verify: 'Verificar',
     useRecovery: 'Usar un código de recuperación', useApp: 'Usar la aplicación', recoveryCode: 'Código de recuperación',

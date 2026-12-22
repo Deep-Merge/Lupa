@@ -31,7 +31,15 @@ const en: Messages = {
   auth: {
     welcome: 'Welcome to Lupa', tagline: 'Every project’s money, clear and in one place.',
     heroKicker: 'Project management, end to end', heroA: 'Every project,', heroB: 'under control.', heroSub: 'Sales, delivery and finance in one place, from opportunity to cash.',
-    tileReceivable: 'Receivables', tileProgress: 'Operational progress', tileCash: 'Received in bank',
+    toastTitle: 'Payment received', chipLabel: 'Contractual progress', tour: 'A tour of Lupa',
+    scene: {
+      finance: { tab: 'home', title: 'Money, clear and up to date', text: 'Receivables, net cash and margins as of the cut-off date, per company and per currency.' },
+      projects: { tab: 'projects', title: 'Every project, with its four indicators', text: 'Operational, contractual, financial and budget progress, with risk in plain sight.' },
+      alerts: { tab: 'notifications', title: 'Alerts before it’s too late', text: 'Overdue bills, licences to renew, orders to approve and tickets past their SLA.' },
+    },
+    k: { receivable: 'Receivable', received: 'Received', cash: 'Net cash', overdue: 'overdue', margin: 'margin', flow: 'Money in and out' },
+    p: { project: 'Project', ops: 'Operational', contract: 'Contractual', finance: 'Financial', budget: 'Budget' },
+    a: { overdue: 'Bill overdue by 12 days', licence: 'Licence expires in 30 days', order: 'Order awaiting approval', ticket: 'Ticket past SLA' },
     email: 'Email', password: 'Password', signIn: 'Sign in', signingIn: 'Signing in…', forgot: 'Forgot your password?',
     mfaTitle: 'Two-step verification', mfaText: 'Enter the 6-digit code from your authenticator app.', code: 'Code', verify: 'Verify',
     useRecovery: 'Use a recovery code', useApp: 'Use the app', recoveryCode: 'Recovery code',
