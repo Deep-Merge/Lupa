@@ -29,7 +29,8 @@
     "db:seed:spend": "tsx --env-file=.env src/db/seed-spend.ts",
     "db:seed:service": "tsx --env-file=.env src/db/seed-service.ts",
     "db:seed:all": "npm run db:seed && npm run db:seed:demo && npm run db:seed:sales && npm run db:seed:ops && npm run db:seed:spend && npm run db:seed:service",
-    "db:seed:demo": "tsx --env-file=.env src/db/seed-demo.ts"
+    "db:seed:demo": "tsx --env-file=.env src/db/seed-demo.ts",
+    "db:seed:product": "npm run db:seed:sales && npm run db:seed:ops && npm run db:seed:spend && npm run db:seed:service"
   },
   "dependencies": {
     "@lupa/core": "*",

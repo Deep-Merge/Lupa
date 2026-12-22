@@ -2,7 +2,7 @@
 
 CRM and project-finance tool for a group of companies: sales (clients, opportunities, quotes, contracts), operations (projects, activities, support, licences) and money (collection invoices, payment orders, payments, receivables, costs, treasury), with alerts, reports and an audit log. Spanish and English.
 
-See [docs/handover.md](docs/handover.md) for roles, the rules behind the numbers, configuration and releases, and [docs/test-checklist.md](docs/test-checklist.md) for the acceptance walkthrough.
+The handover notes and test walkthroughs are kept with the private project documents, outside the repository.
 
 ## Structure
 
@@ -17,6 +17,7 @@ npm install
 npm run db:up                      # PostgreSQL on port 5433 (Docker), or: npm run db
 cp apps/api/.env.example apps/api/.env   # then fill in TOTP_ENCRYPTION_KEY
 cd apps/api && npx drizzle-kit migrate && npm run db:seed:all   # full demo (wipes business data)
+# on a database that already has clients and projects: npm run db:seed:product (adds only, never wipes)
 npm run dev                        # API on :4000, web on :3000
 ```
 

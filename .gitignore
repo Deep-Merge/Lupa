@@ -26,5 +26,6 @@ Thumbs.db
 !.vscode/extensions.json
 .idea/
 
-# Private project documents (kept local only)
+# Private project documents and scratch work (kept local only)
 _docs/
+_work/
