@@ -22,6 +22,9 @@
   --action-hover: #284eaf;
   --action-border: #506a9e;
   --teal: #99b4ff;
+  --mark-a: #aac2ff;
+  --mark-b: #5a80f2;
+  --mark-sq: #5168a8;
   --teal-ink: #b9ccff;
   --teal-soft: #23365b;
   --teal-glow: rgba(49, 94, 209, 0.34);
@@ -92,6 +95,9 @@
   --action-hover: #2649b0;
   --action-border: #2f5bd3;
   --teal: #2a55cc;
+  --mark-a: #7c9dff;
+  --mark-b: #2f5bd3;
+  --mark-sq: #b3c3ee;
   --teal-ink: #1e43ad;
   --teal-soft: #e8eeff;
   --teal-glow: rgba(47, 91, 211, 0.16);
