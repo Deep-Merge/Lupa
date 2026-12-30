@@ -51,6 +51,7 @@ export class AlertsService {
   }
 
   async build(u: AuthUser, scope: CompanyScope, cutoff: string): Promise<Alert[]> {
+    if (!canView(u, 'notifications')) return [];
     const rules = await this.rules();
     const days = (e: AlertEvent) => ruleDays(rules, e);
     const visible = await this.ledger.visibleProjectIds(u);
@@ -67,11 +68,12 @@ export class AlertsService {
 
     // Receivables: overdue and due-soon bills, bills to issue, observed bills.
     const rec = days('RECEIVABLES');
-    if (seesMoney(u.role) && rec !== null) {
+    if (seesMoney(u.role) && canView(u, 'billing') && rec !== null) {
       const live = await this.db.select({ id: bills.id, instalmentId: bills.instalmentId, number: bills.number, status: bills.status, projectId: bills.projectId, filedAt: bills.filedAt })
         .from(bills).where(and(inArray(bills.projectId, ids), ne(bills.status, 'CANCELLED')));
       const billOf = (instalmentId: string) => live.find((b) => b.instalmentId === instalmentId);
       for (const i of l.instalments) {
+        if (!i.issueDate || !i.dueDate) continue;
         const st = instalmentState(i, l.payments, cutoff);
         const bal = balance(i, l.payments, cutoff).toFixed(2);
         const b = billOf(i.id);
@@ -85,7 +87,7 @@ export class AlertsService {
     }
 
     // Commitments: broken payment promises.
-    if (seesMoney(u.role) && days('COMMITMENTS') !== null) {
+    if (seesMoney(u.role) && canView(u, 'billing') && days('COMMITMENTS') !== null) {
       const cs = await this.db.select().from(commitments).where(and(inArray(commitments.projectId, ids), inArray(commitments.status, ['PENDING', 'BROKEN'])));
       for (const c of cs) {
         if (commitmentState(c, cutoff) !== 'BROKEN') continue;
@@ -95,7 +97,7 @@ export class AlertsService {
 
     // Tasks and tickets: overdue, and due within the rule's days. Collaborators see their own tasks only.
     const tk = days('TASKS');
-    if (tk !== null) {
+    if (tk !== null && canView(u, 'tasks')) {
       const ts = await this.db.select().from(tasks).where(and(inArray(tasks.projectId, ids), notInArray(tasks.status, ['DONE', 'CANCELLED'])));
       for (const t of ts) {
         if (!t.dueDate || (u.role === 'COLLABORATOR' && t.ownerId !== u.id)) continue;
@@ -103,17 +105,17 @@ export class AlertsService {
         if (t.dueDate < cutoff) push({ kind: 'taskOverdue', event: 'TASKS', severity: t.priority === 'CRITICAL' || t.priority === 'HIGH' ? 'high' : 'medium', projectId: t.projectId, refId: t.id, label: t.title, date: t.dueDate, days: daysBetween(t.dueDate, cutoff), href });
         else if (tk > 0 && t.dueDate <= addDays(cutoff, tk)) push({ kind: 'taskDueSoon', event: 'TASKS', severity: 'low', projectId: t.projectId, refId: t.id, label: t.title, date: t.dueDate, days: daysBetween(cutoff, t.dueDate), href });
       }
-      if (canView(u.role, 'support')) {
-        const ks = await this.db.select().from(tickets).where(and(inArray(tickets.projectId, ids), notInArray(tickets.status, ['RESOLVED', 'CLOSED'])));
-        for (const k of ks) {
-          if (ticketOverdue(k, cutoff)) push({ kind: 'ticketOverdue', event: 'TASKS', severity: k.priority === 'CRITICAL' || k.priority === 'HIGH' ? 'high' : 'medium', projectId: k.projectId, refId: k.id, label: `${k.number} · ${k.subject}`, date: k.targetDate, days: daysBetween(k.targetDate!, cutoff), href: `/support?open=${k.id}` });
-        }
+    }
+    if (tk !== null && canView(u, 'support')) {
+      const ks = await this.db.select().from(tickets).where(and(inArray(tickets.projectId, ids), notInArray(tickets.status, ['RESOLVED', 'CLOSED'])));
+      for (const k of ks) {
+        if (ticketOverdue(k, cutoff)) push({ kind: 'ticketOverdue', event: 'TASKS', severity: k.priority === 'CRITICAL' || k.priority === 'HIGH' ? 'high' : 'medium', projectId: k.projectId, refId: k.id, label: `${k.number} · ${k.subject}`, date: k.targetDate, days: daysBetween(k.targetDate!, cutoff), href: `/support?open=${k.id}` });
       }
     }
 
     // Licences: expired, and ending within the rule's days.
     const lc = days('LICENCES');
-    if (lc !== null && canView(u.role, 'licences')) {
+    if (lc !== null && canView(u, 'licences')) {
       const ls = await this.db.select().from(licences).where(and(inArray(licences.projectId, ids), inArray(licences.status, ['ACTIVE'])));
       for (const x of ls) {
         const href = `/licences?open=${x.id}`;
@@ -125,7 +127,7 @@ export class AlertsService {
 
     // Orders waiting for approval for at least the rule's days.
     const od = days('ORDERS');
-    if (od !== null && canView(u.role, 'orders')) {
+    if (od !== null && canView(u, 'orders')) {
       const os = await withSettlement(this.db, await this.db.select().from(orders).where(and(inArray(orders.projectId, ids), eq(orders.status, 'REQUESTED'))));
       for (const o of os) {
         if (daysBetween(o.requestDate, cutoff) < od || o.requestDate > cutoff) continue;
@@ -134,8 +136,9 @@ export class AlertsService {
     }
 
     // Required documents without a file: no rule, always shown.
-    const missing = await this.db.select().from(documents).where(and(inArray(documents.projectId, ids), eq(documents.required, true), eq(documents.currentVersion, 0)));
-    for (const d of missing) push({ kind: 'missingDoc', event: null, severity: d.dueDate && d.dueDate < cutoff ? 'high' : 'medium', projectId: d.projectId, refId: d.id, label: d.name, date: d.dueDate, href: `/projects/${d.projectId}?tab=documents` });
+    const missing = canView(u, 'documents') && canView(u, 'projects')
+      ? await this.db.select().from(documents).where(and(inArray(documents.projectId, ids), eq(documents.required, true), eq(documents.currentVersion, 0))) : [];
+    for (const d of missing) if (d.projectId) push({ kind: 'missingDoc', event: null, severity: d.dueDate && d.dueDate < cutoff ? 'high' : 'medium', projectId: d.projectId, refId: d.id, label: d.name, date: d.dueDate, href: `/projects/${d.projectId}?tab=documents` });
 
     return out.sort((a, b) => RANK[a.severity] - RANK[b.severity] || (a.date ?? '').localeCompare(b.date ?? ''));
   }

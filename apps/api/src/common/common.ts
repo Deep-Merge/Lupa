@@ -7,7 +7,7 @@ import { InjectDrizzle } from '@nestjs/drizzle';
 import type { NodePgDatabase } from 'drizzle-orm/node-postgres';
 import { inArray, sql, type AnyColumn, type SQL } from 'drizzle-orm';
 import {
-  canView, canWrite, companyForCreate, resolveScope, type Area as AreaName, type CompanyScope, type Role, type RuleError,
+  canView, canWrite, companyForCreate, resolveScope, type AccessUser, type Area as AreaName, type CompanyScope, type RuleError,
 } from '@lupa/core';
 import { auditLog } from '../db/schema.js';
 
@@ -15,11 +15,10 @@ export type Db = NodePgDatabase;
 /** The database or an open transaction: both run the same queries. */
 export type Tx = Pick<Db, 'select' | 'insert' | 'update' | 'delete' | 'execute'>;
 
-export interface AuthUser {
+export interface AuthUser extends AccessUser {
   id: string;
   email: string;
   name: string;
-  role: Role;
   locale: 'es' | 'en';
   /** null = the whole group. */
   companyId: string | null;
@@ -64,7 +63,7 @@ export class AreaGuard implements CanActivate {
     const req = ctx.switchToHttp().getRequest<{ method: string; user?: AuthUser }>();
     const u = req.user;
     if (!u) throw new ForbiddenException({ code: 'forbidden' });
-    const ok = READS.has(req.method) ? canView(u.role, area) : canWrite(u.role, area);
+    const ok = READS.has(req.method) ? canView(u, area) : canWrite(u, area);
     if (!ok) throw new ForbiddenException({ code: 'forbidden' });
     return true;
   }

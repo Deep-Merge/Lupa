@@ -1,6 +1,7 @@
 import { sql } from 'drizzle-orm';
+import type { RoleOverrides } from '@lupa/core';
 import {
-  bigint, boolean, date, index, integer, jsonb, numeric, pgEnum, pgTable, primaryKey, serial, text, timestamp, uniqueIndex, uuid,
+  type AnyPgColumn, bigint, boolean, check, date, index, integer, jsonb, numeric, pgEnum, pgTable, primaryKey, serial, text, timestamp, uniqueIndex, uuid,
 } from 'drizzle-orm/pg-core';
 
 /* Money is numeric(18,2): exact, returned as a string, never a float. */
@@ -15,6 +16,7 @@ export const locale = pgEnum('locale', ['es', 'en']);
 export const currency = pgEnum('currency', ['COP', 'USD']);
 export const contractType = pgEnum('contract_type', ['SERVICES', 'CONSULTING', 'LICENSE', 'SUPPORT', 'OTHER', 'SUPPLY']);
 export const contractStatus = pgEnum('contract_status', ['DRAFT', 'ACTIVE', 'SUSPENDED', 'LIQUIDATED']);
+export const contractEngagement = pgEnum('contract_engagement', ['DIRECT', 'SUBCONTRACT']);
 export const clientType = pgEnum('client_type', ['PUBLIC', 'PRIVATE', 'INTERNATIONAL']);
 export const oppStage = pgEnum('opp_stage', ['NEW', 'QUALIFYING', 'DIAGNOSIS', 'PROPOSAL', 'NEGOTIATION', 'WON', 'LOST']);
 export const quoteStatus = pgEnum('quote_status', ['DRAFT', 'SENT', 'ACCEPTED', 'REJECTED', 'EXPIRED', 'CANCELLED', 'REPLACED']);
@@ -140,6 +142,9 @@ export const settings = pgTable('settings', {
   baseCurrency: currency('base_currency').notNull().default('COP'),
   timezone: text('timezone').notNull().default('America/Bogota'),
   billPrefix: text('bill_prefix').notNull().default('CC'),
+  /** Global menu visibility only. Role permissions are independent. */
+  hiddenModules: text('hidden_modules').array().notNull().default(['quotes']),
+  roleAccess: jsonb('role_access').$type<RoleOverrides>().notNull().default({}),
 });
 
 /* ---------- Clients and contracts ---------- */
@@ -173,7 +178,13 @@ export const contacts = pgTable('contacts', {
 export const contracts = pgTable('contracts', {
   id: id(),
   companyId: uuid('company_id').notNull().references(() => companies.id),
+  /** The signing customer remains the debtor for project allocations and billing. */
   clientId: uuid('client_id').notNull().references(() => clients.id),
+  engagement: contractEngagement('engagement').notNull().default('DIRECT'),
+  beneficiaryId: uuid('beneficiary_id').references(() => clients.id),
+  parentCode: text('parent_code'),
+  parentAmount: numeric('parent_amount', { precision: 18, scale: 2 }),
+  parentCurrency: currency('parent_currency'),
   code: text('code').notNull(),
   name: text('name').notNull(),
   type: contractType('type').notNull().default('SERVICES'),
@@ -192,7 +203,14 @@ export const contracts = pgTable('contracts', {
   quoteId: uuid('quote_id'),
   notes: text('notes'),
   createdAt: created(),
-}, (t) => [uniqueIndex('contracts_code_uq').on(t.companyId, sql`lower(${t.code})`), index('contracts_company_idx').on(t.companyId)]);
+}, (t) => [
+  uniqueIndex('contracts_code_uq').on(t.companyId, sql`lower(${t.code})`),
+  index('contracts_company_idx').on(t.companyId),
+  index('contracts_beneficiary_idx').on(t.beneficiaryId),
+  check('contracts_engagement_check', sql`(${t.engagement} = 'DIRECT' AND ${t.beneficiaryId} IS NULL AND ${t.parentCode} IS NULL AND ${t.parentAmount} IS NULL AND ${t.parentCurrency} IS NULL)
+    OR (${t.engagement} = 'SUBCONTRACT' AND ${t.beneficiaryId} IS NOT NULL AND ${t.beneficiaryId} <> ${t.clientId}
+      AND ((${t.parentAmount} IS NULL AND ${t.parentCurrency} IS NULL) OR (${t.parentAmount} IS NOT NULL AND ${t.parentAmount} > 0 AND ${t.parentCurrency} IS NOT NULL)))`),
+]);
 
 /* ---------- Sales: opportunities, quotes, amendments ---------- */
 
@@ -483,11 +501,15 @@ export const instalments = pgTable('instalments', {
   projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
   name: text('name').notNull(),
   amount: money('amount'),
-  issueDate: day('issue_date').notNull(),
-  dueDate: day('due_date').notNull(),
+  issueDate: day('issue_date'),
+  dueDate: day('due_date'),
   status: instalmentStatus('status').notNull().default('PLANNED'),
   createdAt: created(),
-}, (t) => [index('instalments_project_idx').on(t.projectId)]);
+}, (t) => [
+  index('instalments_project_idx').on(t.projectId),
+  check('instalments_schedule_check', sql`(${t.issueDate} is not null and ${t.dueDate} is not null)
+    or (${t.status} in ('PLANNED', 'CANCELLED') and ${t.issueDate} is null and ${t.dueDate} is null)`),
+]);
 
 /** Cuenta de cobro. */
 export const bills = pgTable('bills', {
@@ -611,16 +633,40 @@ export const commitments = pgTable('collection_commitments', {
 
 /* ---------- Documents ---------- */
 
+export const documentFolders = pgTable('document_folders', {
+  id: id(),
+  projectId: uuid('project_id').references(() => projects.id, { onDelete: 'cascade' }),
+  contractId: uuid('contract_id').references(() => contracts.id, { onDelete: 'cascade' }),
+  parentId: uuid('parent_id').references((): AnyPgColumn => documentFolders.id),
+  name: text('name').notNull(),
+  createdAt: created(),
+}, (t) => [
+  check('document_folders_owner', sql`num_nonnulls(${t.projectId}, ${t.contractId}) = 1`),
+  uniqueIndex('document_folders_scope_name_uq').on(
+    sql`coalesce(${t.projectId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+    sql`coalesce(${t.contractId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+    sql`coalesce(${t.parentId}, '00000000-0000-0000-0000-000000000000'::uuid)`,
+    sql`lower(btrim(${t.name}))`,
+  ),
+]);
+
 export const documents = pgTable('documents', {
   id: id(),
-  projectId: uuid('project_id').notNull().references(() => projects.id, { onDelete: 'cascade' }),
+  projectId: uuid('project_id').references(() => projects.id, { onDelete: 'cascade' }),
+  contractId: uuid('contract_id').references(() => contracts.id, { onDelete: 'cascade' }),
+  folderId: uuid('folder_id').references(() => documentFolders.id),
   kind: documentKind('kind').notNull(),
   name: text('name').notNull(),
   required: boolean('required').notNull().default(false),
   dueDate: day('due_date'),
   currentVersion: integer('current_version').notNull().default(0),
   createdAt: created(),
-}, (t) => [index('documents_project_idx').on(t.projectId)]);
+}, (t) => [
+  check('documents_owner', sql`num_nonnulls(${t.projectId}, ${t.contractId}) = 1`),
+  index('documents_project_idx').on(t.projectId),
+  index('documents_contract_idx').on(t.contractId),
+  index('documents_folder_idx').on(t.folderId),
+]);
 
 export const documentVersions = pgTable('document_versions', {
   id: id(),

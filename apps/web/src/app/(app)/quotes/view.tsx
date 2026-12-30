@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import mobile from '../commercial.module.css';
 import { useRouter, useSearchParams } from 'next/navigation';
 import useSWR from 'swr';
 import { AnimatePresence, motion } from 'motion/react';
@@ -10,6 +11,7 @@ import { Ban, Check, CopyPlus, FileSignature, FileText, Hourglass, Pencil, Perce
 import { canWrite, checkQuoteAction, lineTotals, OPEN_STAGES, QUOTE_STATUSES, quoteTotals, type Currency, type QuoteAction, type QuoteStatus } from '@lupa/core';
 import { api, withCompany } from '@/lib/api';
 import { cleanMoney, useForm } from '@/lib/form';
+import { useModuleVisibility } from '@/lib/modules';
 import { todayBogota, useErrorText, useFmt, useToast } from '@/lib/providers';
 import type { ClientRow, OpportunityRow, QuoteDetail, QuoteLineRow, QuoteRow } from '@/lib/types';
 import { useMe } from '@/components/shell';
@@ -29,7 +31,7 @@ export default function Quotes() {
   const fmt = useFmt();
   const sp = useSearchParams();
   const me = useMe();
-  const can = !!me && canWrite(me.user.role, 'quotes');
+  const can = !!me && canWrite(me.user, 'quotes');
   const { data, error, mutate } = useSWR<QuoteRow[]>('/quotes');
   const [form, setForm] = useState<QuoteDetail | { opportunityId?: string } | null>(null);
   const [status, setStatus] = useState<'ALL' | QuoteStatus>('ALL');
@@ -111,7 +113,9 @@ function QuoteView({ id, can, onClose, onSwitch, onEdit, onChanged }: { id: stri
   const [busy, setBusy] = useState(false);
   const today = todayBogota();
   const allowed = (a: QuoteAction) => !!q && can && checkQuoteAction({ ...q, lineCount: q.lines.length }, a, today, { evidence: 'ok-ok', reason: 'ok-ok' }) === null;
-  const canContract = !!me && canWrite(me.user.role, 'contracts');
+  const { isVisible, canNavigate } = useModuleVisibility();
+  const canContract = !!me && isVisible('contracts') && canWrite(me.user, 'contracts');
+  const related = (href: string, label: string) => canNavigate(href) ? <Link className="link-quiet" href={href}>{label}</Link> : label;
 
   const run = async (path: string, body?: Record<string, unknown>, done?: (r: { id: string }) => void) => {
     setBusy(true);
@@ -144,13 +148,13 @@ function QuoteView({ id, can, onClose, onSwitch, onEdit, onChanged }: { id: stri
           {allowed('reject') && <button className="btn btn-danger" disabled={busy} onClick={() => setAsk('reject')}><X size={15} />{t('reject')}</button>}
           {allowed('accept') && <button className="btn btn-primary" disabled={busy} onClick={() => setAsk('accept')}><Check size={15} />{t('accept')}</button>}
           {allowed('toContract') && canContract && !q.changeId && <button className="btn btn-primary" disabled={busy} onClick={() => setAsk('toContract')}><FileSignature size={15} />{t('toContract')}</button>}
-          {can && q.changeId && q.status === 'ACCEPTED' && !q.amendmentId && <button className="btn btn-primary" disabled={busy} onClick={() => setAsk('amend')}><FileSignature size={15} />{tch('toAmendment')}</button>}
+          {can && canContract && me && canWrite(me.user, 'projects') && q.changeId && q.status === 'ACCEPTED' && !q.amendmentId && <button className="btn btn-primary" disabled={busy} onClick={() => setAsk('amend')}><FileSignature size={15} />{tch('toAmendment')}</button>}
         </> : undefined}>
         {!q ? <LoadingCards n={2} h={90} /> : (
-          <div style={{ display: 'grid', gap: 22 }}>
+          <div className={mobile.detail} style={{ display: 'grid', gap: 22 }}>
             <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', gap: 16, flexWrap: 'wrap' }}>
               <div>
-                <div className="serif num" style={{ fontSize: 32, lineHeight: 1.1 }}>{fmt.money(q.total, q.currency)}</div>
+                <div className={`serif num ${mobile.amount}`}>{fmt.money(q.total, q.currency)}</div>
                 <p className="sub" style={{ marginTop: 6 }}>{t('validUntil')} <b className="num" style={{ color: q.state === 'EXPIRED' ? 'var(--amber)' : 'var(--ink)' }}>{fmt.date(q.validUntil, 'long')}</b></p>
               </div>
               <Badge value={TONE[q.state]} label={tq(q.state)} />
@@ -168,17 +172,17 @@ function QuoteView({ id, can, onClose, onSwitch, onEdit, onChanged }: { id: stri
             )}
 
             <div style={{ overflowX: 'auto' }}>
-              <table className="ql">
+              <table className={`ql ${mobile.lineList}`}>
                 <thead><tr><th>{t('description')}</th><th className="r">{t('quantity')}</th><th className="r">{t('unitPrice')}</th><th className="r">{t('discount')}</th><th className="r">{t('tax')}</th><th className="r">{t('lineTotal')}</th></tr></thead>
                 <tbody>
                   {q.lines.map((l, i) => (
                     <tr key={l.id ?? i} style={{ borderTop: '1px solid var(--line)' }}>
-                      <td style={{ padding: '10px 6px', whiteSpace: 'pre-wrap' }}>{l.description}</td>
-                      <td className="r num" style={{ padding: '10px 6px' }}>{plain(l.quantity)}</td>
-                      <td className="r num" style={{ padding: '10px 6px' }}>{fmt.money(l.unitPrice, q.currency)}</td>
-                      <td className="r num" style={{ padding: '10px 6px' }}>{plain(l.discountPct)}%</td>
-                      <td className="r num" style={{ padding: '10px 6px' }}>{plain(l.taxPct)}%</td>
-                      <td className="r num" style={{ padding: '10px 6px', fontWeight: 600 }}>{fmt.money(lineTotals(l).total.toFixed(2), q.currency)}</td>
+                      <td data-l={t('description')} style={{ padding: '10px 6px', whiteSpace: 'pre-wrap' }}>{l.description}</td>
+                      <td data-l={t('quantity')} className="r num" style={{ padding: '10px 6px' }}>{plain(l.quantity)}</td>
+                      <td data-l={t('unitPrice')} className="r num" style={{ padding: '10px 6px' }}>{fmt.money(l.unitPrice, q.currency)}</td>
+                      <td data-l={t('discount')} className="r num" style={{ padding: '10px 6px' }}>{plain(l.discountPct)}%</td>
+                      <td data-l={t('tax')} className="r num" style={{ padding: '10px 6px' }}>{plain(l.taxPct)}%</td>
+                      <td data-l={t('lineTotal')} className="r num" style={{ padding: '10px 6px', fontWeight: 600 }}>{fmt.money(lineTotals(l).total.toFixed(2), q.currency)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -188,8 +192,8 @@ function QuoteView({ id, can, onClose, onSwitch, onEdit, onChanged }: { id: stri
 
             <div className="grid-2e">
               <div>
-                <Kv k={tc('client')} v={<Link className="link-quiet" href={`/clients/${q.client.id}`}>{q.client.name}</Link>} />
-                <Kv k={t('opportunity')} v={q.opportunity ? <Link className="link-quiet" href={`/opportunities?open=${q.opportunity.id}`}>{q.opportunity.name} · {tos(q.opportunity.stage)}</Link> : '—'} />
+                <Kv k={tc('client')} v={related(`/clients/${q.client.id}`, q.client.name)} />
+                <Kv k={t('opportunity')} v={q.opportunity ? related(`/opportunities?open=${q.opportunity.id}`, `${q.opportunity.name} · ${tos(q.opportunity.stage)}`) : '—'} />
                 <Kv k={t('issueDate')} v={fmt.date(q.issueDate, 'long')} />
                 {q.sentAt && <Kv k={tq('SENT')} v={fmt.date(q.sentAt, 'long')} />}
               </div>
@@ -197,7 +201,7 @@ function QuoteView({ id, can, onClose, onSwitch, onEdit, onChanged }: { id: stri
                 {q.decidedAt && <Kv k={t('decided')} v={fmt.date(q.decidedAt, 'long')} />}
                 {q.evidence && <Kv k={t('evidence')} v={q.evidence} />}
                 {q.reason && <Kv k={t('reason')} v={q.reason} />}
-                {q.contract && <Kv k={tc('contract')} v={<Link className="link-quiet" href={`/contracts?open=${q.contract.id}`}>{t('linkedContract', { code: q.contract.code })}</Link>} />}
+                {q.contract && <Kv k={tc('contract')} v={related(`/contracts?open=${q.contract.id}`, t('linkedContract', { code: q.contract.code }))} />}
               </div>
             </div>
             {q.paymentTerms && <div><div className="card-t" style={{ marginBottom: 4 }}>{t('paymentTerms')}</div><p style={{ margin: 0, color: 'var(--muted)', fontSize: 14, whiteSpace: 'pre-wrap' }}>{q.paymentTerms}</p></div>}
@@ -218,7 +222,7 @@ function QuoteView({ id, can, onClose, onSwitch, onEdit, onChanged }: { id: stri
         <p style={{ color: 'var(--muted)', margin: 0 }}>{t('versionText')}</p>
       </Dialog>
       {q && <TextAsk open={ask === 'amend'} title={tch('toAmendment')} text={tch('amendText', { total: fmt.money(q.total, q.currency) })} label={tch('amendRef')} cta={tch('toAmendment')} busy={busy} onClose={() => setAsk(null)} onOk={(v) => run('amendment', { reference: v.toUpperCase() })} />}
-      {q && <ContractAsk open={ask === 'toContract'} q={q} busy={busy} onClose={() => setAsk(null)} onOk={(body) => run('contract', body, (r) => { router.push(`/contracts?open=${r.id}`); })} />}
+      {q && canContract && <ContractAsk open={ask === 'toContract'} q={q} busy={busy} onClose={() => setAsk(null)} onOk={(body) => run('contract', body, (r) => { router.push(`/contracts?open=${r.id}`); })} />}
     </>
   );
 }
@@ -227,7 +231,7 @@ function Totals({ currency, t: v }: { currency: Currency; t: { subtotal: string;
   const t = useTranslations('quotes');
   const fmt = useFmt();
   return (
-    <div className="ql-total" aria-live="polite">
+    <div className={`ql-total ${mobile.totals}`} aria-live="polite">
       <div><span>{t('subtotal')}</span><b>{fmt.money(v.subtotal, currency)}</b></div>
       <div><span>{t('discounts')}</span><b>− {fmt.money(v.discount, currency)}</b></div>
       <div><span>{t('taxes')}</span><b>{fmt.money(v.tax, currency)}</b></div>
@@ -332,7 +336,7 @@ function QuoteForm({ value, onClose, onDone }: { value: QuoteDetail | { opportun
   return (
     <Drawer open={!!value} onClose={onClose} title={edit ? `${t('edit')} · ${edit.number} v${edit.version}` : t('new')} width={920}
       footer={<><button className="btn btn-ghost" onClick={onClose}>{tc('cancel')}</button><button form="quo" className="btn btn-primary" disabled={f.busy}>{f.busy ? tc('saving') : tc('save')}</button></>}>
-      <form id="quo" style={{ display: 'grid', gap: 18 }} onSubmit={async (e) => {
+      <form id="quo" className={mobile.detail} style={{ display: 'grid', gap: 18 }} onSubmit={async (e) => {
         e.preventDefault();
         if (!clean.some((l) => l.description.trim())) { f.setFormError(t('noLines')); return; }
         const body = { ...v, opportunityId: v.opportunityId || null, paymentTerms: v.paymentTerms || null, notes: v.notes || null, lines: clean.filter((l) => l.description.trim()) };
@@ -363,7 +367,7 @@ function QuoteForm({ value, onClose, onDone }: { value: QuoteDetail | { opportun
         <div>
           <div className="card-t" style={{ marginBottom: 8 }}>{t('lines')}</div>
           <div style={{ overflowX: 'auto' }}>
-            <table className="ql" style={{ minWidth: 760 }}>
+            <table className={`ql ${mobile.lineEditor}`}>
               <thead><tr><th>{t('description')}</th><th className="r" style={{ width: 80 }}>{t('quantity')}</th><th className="r" style={{ width: 150 }}>{t('unitPrice')}</th><th className="r" style={{ width: 78 }}>{t('discount')}</th><th className="r" style={{ width: 70 }}>{t('tax')}</th><th className="r" style={{ width: 140 }}>{t('lineTotal')}</th><th style={{ width: 36 }} /></tr></thead>
               <tbody>
                 <AnimatePresence initial={false}>
@@ -372,12 +376,12 @@ function QuoteForm({ value, onClose, onDone }: { value: QuoteDetail | { opportun
                     const lt = lineTotals({ ...c, quantity: safe(c.quantity), unitPrice: safe(c.unitPrice), discountPct: safe(c.discountPct), taxPct: safe(c.taxPct) });
                     return (
                       <motion.tr key={l.key} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
-                        <td><input className="input" aria-label={t('description')} value={l.description} onChange={(e) => setLine(l.key, 'description', e.target.value)} /></td>
-                        <td><input className="input num" style={{ textAlign: 'right' }} inputMode="decimal" aria-label={t('quantity')} value={l.quantity} onChange={(e) => setLine(l.key, 'quantity', e.target.value)} /></td>
-                        <td><input className="input num" style={{ textAlign: 'right' }} inputMode="decimal" aria-label={t('unitPrice')} value={l.unitPrice} onChange={(e) => setLine(l.key, 'unitPrice', e.target.value)} placeholder="0" /></td>
-                        <td><input className="input num" style={{ textAlign: 'right' }} inputMode="decimal" aria-label={t('discount')} value={l.discountPct} onChange={(e) => setLine(l.key, 'discountPct', e.target.value)} /></td>
-                        <td><input className="input num" style={{ textAlign: 'right' }} inputMode="decimal" aria-label={t('tax')} value={l.taxPct} onChange={(e) => setLine(l.key, 'taxPct', e.target.value)} /></td>
-                        <td className="r num" style={{ paddingTop: 13, fontWeight: 600 }}>{fm.money(lt.total.toFixed(2), v.currency)}</td>
+                        <td data-l={t('description')}><input className="input" aria-label={t('description')} value={l.description} onChange={(e) => setLine(l.key, 'description', e.target.value)} /></td>
+                        <td data-l={t('quantity')}><input className="input num" style={{ textAlign: 'right' }} inputMode="decimal" aria-label={t('quantity')} value={l.quantity} onChange={(e) => setLine(l.key, 'quantity', e.target.value)} /></td>
+                        <td data-l={t('unitPrice')}><input className="input num" style={{ textAlign: 'right' }} inputMode="decimal" aria-label={t('unitPrice')} value={l.unitPrice} onChange={(e) => setLine(l.key, 'unitPrice', e.target.value)} placeholder="0" /></td>
+                        <td data-l={t('discount')}><input className="input num" style={{ textAlign: 'right' }} inputMode="decimal" aria-label={t('discount')} value={l.discountPct} onChange={(e) => setLine(l.key, 'discountPct', e.target.value)} /></td>
+                        <td data-l={t('tax')}><input className="input num" style={{ textAlign: 'right' }} inputMode="decimal" aria-label={t('tax')} value={l.taxPct} onChange={(e) => setLine(l.key, 'taxPct', e.target.value)} /></td>
+                        <td data-l={t('lineTotal')} className="r num" style={{ paddingTop: 13, fontWeight: 600 }}>{fm.money(lt.total.toFixed(2), v.currency)}</td>
                         <td><button type="button" className="btn btn-quiet btn-icon btn-sm" style={{ marginTop: 3 }} aria-label={tc('delete')} disabled={lines.length === 1} onClick={() => setLines((ls) => ls.filter((x) => x.key !== l.key))}><Trash2 size={14} /></button></td>
                       </motion.tr>
                     );

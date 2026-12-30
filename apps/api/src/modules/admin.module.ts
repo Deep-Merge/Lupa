@@ -4,7 +4,10 @@ import { CurrentUser, PasswordResetService, SessionService } from '@nestjs/authe
 import { and, asc, eq, isNull, ne, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { patchOf } from '../common/ledger.js';
-import { ROLES, checkTaxId, sharedEditable, sharedVisible, type CompanyScope } from '@lupa/core';
+import {
+  ACCESS_LEVELS, AREAS, ROLES, allowedAccess, checkTaxId, effectiveAccess, sharedEditable, sharedVisible,
+  type CompanyScope, type Role, type RoleAccess, type RoleOverrides,
+} from '@lupa/core';
 import { clients, companies, contracts, projects, settings, teamMembers, users } from '../db/schema.js';
 import {
   Area, AuditService, InScope, type AuthUser, type Db, fail, notFound, RuleException, uniqueViolation,
@@ -125,6 +128,10 @@ export class CompaniesController {
 /* ---------- Users ---------- */
 
 const RoleIn = z.enum(ROLES);
+const RolePatch = z.strictObject({ access: z.record(z.enum(AREAS), z.enum(ACCESS_LEVELS)) });
+const profiles = (saved?: RoleOverrides) => Object.fromEntries(
+  ROLES.map((role) => [role, effectiveAccess(role, saved?.[role])]),
+) as Record<Role, RoleAccess>;
 const Invite = z.object({
   email: z.email(),
   name: z.string().trim().min(2).max(80),
@@ -158,6 +165,32 @@ export class UsersController {
   async list(@InScope() scope: CompanyScope) {
     const rows = await this.db.select().from(users).orderBy(asc(users.name));
     return rows.filter((u) => sharedVisible(scope, u.companyId)).map(userOut);
+  }
+
+  @Get('roles')
+  async roles() {
+    const [group] = await this.db.select({ roles: settings.roleAccess }).from(settings).where(eq(settings.id, 1));
+    return profiles(group?.roles);
+  }
+
+  @Patch('roles/:role')
+  async changeRole(
+    @CurrentUser() u: AuthUser,
+    @Param('role', { schema: RoleIn }) role: Role,
+    @Body({ schema: RolePatch }) { access }: z.infer<typeof RolePatch>,
+  ) {
+    if (u.role !== 'DIRECTOR' || u.companyId !== null) fail('forbidden');
+    if (AREAS.some((area) => !allowedAccess(role, area).includes(access[area]))) throw new RuleException('validation', 400);
+    return this.db.transaction(async (tx) => {
+      await tx.insert(settings).values(groupDefaults).onConflictDoNothing();
+      // The lock keeps edits to different role profiles and the audit trail consistent.
+      const [group] = await tx.select({ roles: settings.roleAccess }).from(settings).where(eq(settings.id, 1)).for('update');
+      const previous = effectiveAccess(role, group.roles[role]);
+      const roleAccess = { ...group.roles, [role]: access };
+      await tx.update(settings).set({ roleAccess }).where(eq(settings.id, 1));
+      await this.audit.log(u, 'update', 'role', role, role, { previous, access }, { companyId: null, tx });
+      return profiles(roleAccess);
+    });
   }
 
   /** A company-bound director can only give access to their own company. */
@@ -220,27 +253,55 @@ const SettingsIn = z.object({
   orgName: z.string().trim().min(2).max(120),
   baseCurrency: z.enum(['COP', 'USD']),
   timezone: z.string().max(60),
-}).partial();
+}).partial().refine((b) => Object.keys(b).length > 0);
+
+const ModuleIn = z.strictObject({
+  key: z.enum(AREAS).exclude(['dashboard', 'documents']),
+  visible: z.boolean(),
+});
+const groupDefaults = { id: 1, orgName: 'Grupo Lupa' };
+const groupFields = {
+  orgName: settings.orgName, baseCurrency: settings.baseCurrency, timezone: settings.timezone, hiddenModules: settings.hiddenModules,
+};
 
 @Controller('settings')
 export class SettingsController {
   constructor(@InjectDrizzle() private readonly db: Db, private readonly audit: AuditService) {}
 
-  /** Everyone signed in reads the group name; only group-wide directors edit. */
+  /** Everyone signed in reads the group preferences; only group-wide directors edit. */
   @Get()
   async get() {
-    const [s] = await this.db.select().from(settings);
-    const row = s ?? (await this.db.insert(settings).values({ id: 1, orgName: 'Grupo Lupa' }).returning())[0];
-    return { orgName: row.orgName, baseCurrency: row.baseCurrency, timezone: row.timezone };
+    const read = () => this.db.select(groupFields).from(settings).where(eq(settings.id, 1));
+    const [s] = await read();
+    if (s) return s;
+    await this.db.insert(settings).values(groupDefaults).onConflictDoNothing();
+    return (await read())[0];
   }
 
   @Area('settings')
   @Put()
   async put(@CurrentUser() u: AuthUser, @Body({ schema: SettingsIn }) b: z.infer<typeof SettingsIn>) {
     if (u.companyId) throw new ForbiddenException({ code: 'companyOutOfScope' });
-    const [s] = await this.db.insert(settings).values({ id: 1, ...b }).onConflictDoUpdate({ target: settings.id, set: b }).returning();
+    const [s] = await this.db.insert(settings).values({ ...groupDefaults, ...b }).onConflictDoUpdate({ target: settings.id, set: b }).returning(groupFields);
     await this.audit.log(u, 'update', 'settings', '1', s.orgName, b, { companyId: null });
-    return { orgName: s.orgName, baseCurrency: s.baseCurrency, timezone: s.timezone };
+    return s;
+  }
+
+  @Area('settings')
+  @Patch('modules')
+  async setModule(@CurrentUser() u: AuthUser, @Body({ schema: ModuleIn }) b: z.infer<typeof ModuleIn>) {
+    if (u.companyId) throw new ForbiddenException({ code: 'companyOutOfScope' });
+    return this.db.transaction(async (tx) => {
+      await tx.insert(settings).values(groupDefaults).onConflictDoNothing();
+      // Change one key on the current row so concurrent changes to other modules survive.
+      const hidden = settings.hiddenModules;
+      const hiddenModules = b.visible
+        ? sql`array_remove(${hidden}, ${b.key}::text)`
+        : sql`case when ${b.key} = any(${hidden}) then ${hidden} else array_append(${hidden}, ${b.key}::text) end`;
+      const [s] = await tx.update(settings).set({ hiddenModules }).where(eq(settings.id, 1)).returning(groupFields);
+      await this.audit.log(u, 'update', 'settings', '1', s.orgName, { module: b.key, visible: b.visible }, { companyId: null, tx });
+      return s;
+    });
   }
 }
 

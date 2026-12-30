@@ -98,7 +98,7 @@ function Mfa({ enabled, onChange }: { enabled: boolean; onChange(): void }) {
     <section className="card card-pad" style={{ display: 'grid', gap: 16 }}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 14, flexWrap: 'wrap' }}>
         <span style={{ width: 44, height: 44, borderRadius: 14, display: 'grid', placeItems: 'center', background: enabled ? 'var(--teal-soft)' : 'var(--bg-2)', color: enabled ? 'var(--teal)' : 'var(--muted)' }}>{enabled ? <ShieldCheck size={20} /> : <ShieldOff size={20} />}</span>
-        <div style={{ flex: 1 }}><div className="card-t">{t('mfa')}</div><div className="card-s">{ta('mfaText')}</div></div>
+        <div style={{ flex: '1 1 170px' }}><div className="card-t">{t('mfa')}</div><div className="card-s">{ta('mfaText')}</div></div>
         <Badge value={enabled ? 'teal' : 'amber'} label={enabled ? t('mfaOn') : t('mfaOff')} />
         {step === 'idle' && (enabled
           ? <button className="btn btn-quiet" onClick={() => { f.set('code', ''); f.setFormError(null); setStep('disable'); }}>{t('mfaDisable')}</button>
@@ -118,7 +118,7 @@ function Mfa({ enabled, onChange }: { enabled: boolean; onChange(): void }) {
               <div style={{ flex: '1 1 260px', display: 'grid', gap: 14 }}>
                 <p style={{ margin: 0, fontSize: 14, color: 'var(--muted)' }}>{t('mfaScan')}</p>
                 <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{t('mfaSecret')}: <code className="num" style={{ color: 'var(--ink)', wordBreak: 'break-all' }}>{enroll.secret}</code></div>
-                <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end' }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10, alignItems: 'flex-end' }}>
                   <div style={{ width: 170 }}><Field label={ta('code')}><input className="input num otp" inputMode="numeric" autoComplete="one-time-code" maxLength={6} autoFocus value={f.values.code} onChange={(e) => f.set('code', e.target.value.replace(/\D/g, ''))} /></Field></div>
                   <button className="btn btn-primary" disabled={f.busy || f.values.code.length !== 6}>{ta('verify')}</button>
                   <button type="button" className="btn btn-quiet" onClick={() => setStep('idle')}>{tc('cancel')}</button>
@@ -134,7 +134,7 @@ function Mfa({ enabled, onChange }: { enabled: boolean; onChange(): void }) {
             <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fill, minmax(150px, 1fr))', gap: 8 }}>
               {codes.map((c) => <code key={c} className="num" style={{ padding: '10px 12px', borderRadius: 10, background: 'var(--bg-2)', textAlign: 'center', letterSpacing: '.06em' }}>{c}</code>)}
             </div>
-            <div style={{ display: 'flex', gap: 10 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
               <button className="btn btn-ghost" onClick={async () => { await navigator.clipboard.writeText(codes.join('\n')); toast(t('copied')); }}><Copy size={15} />{t('recoveryCopy')}</button>
               <button className="btn btn-primary" onClick={() => { setCodes([]); setStep('idle'); }}>{tc('close')}</button>
             </div>

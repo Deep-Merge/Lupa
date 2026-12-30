@@ -1,6 +1,6 @@
 'use client';
 
-import { memo, useEffect, useMemo, useRef, useState } from 'react';
+import { memo, useEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import Link from 'next/link';
 import useSWR from 'swr';
 import { AnimatePresence, motion } from 'motion/react';
@@ -9,11 +9,13 @@ import { CalendarRange, GitBranch, LayoutGrid, List, Trash2 } from 'lucide-react
 import { TASK_PRIORITIES, TASK_STATUSES, type TaskPriority, type TaskStatus } from '@lupa/core';
 import { api } from '@/lib/api';
 import { useForm } from '@/lib/form';
+import { useModuleVisibility } from '@/lib/modules';
 import { todayBogota, useErrorText, useFmt, useToast } from '@/lib/providers';
 import type { MemberRow, ProjectDetail, ProjectRow, TaskRow } from '@/lib/types';
 import { Badge, DataTable, Dialog, Drawer, Field, FormError, Grid, Progress, Segmented } from './ui';
 import { Select } from './select';
 import { DateInput } from './date-input';
+import styles from './operations.module.css';
 
 export type TaskView = 'list' | 'board' | 'gantt';
 const BOARD: TaskStatus[] = ['PENDING', 'IN_PROGRESS', 'BLOCKED', 'REVIEW', 'DONE'];
@@ -148,12 +150,15 @@ function Gantt({ rows, onOpen, showProject }: { rows: TaskRow[]; onOpen(t: TaskR
     if (iso.endsWith('-01') || months.length === 0) months.push({ left: (d - range.from) * pxDay, label: fmt.month(iso) + ' ' + iso.slice(2, 4) });
   }
   return (
-    <div className="card gantt">
+    <div className={`card gantt ${styles.schedule}`} style={{ '--activities': dated.length } as CSSProperties}>
       <div className="gantt-names">
         <div className="gantt-head" />
         {dated.map((x) => (
           <button key={x.id} type="button" className="gantt-name" onClick={() => onOpen(x)} title={x.title}>
-            <span>{x.title}</span>{showProject && <small className="num">{x.projectCode}</small>}
+            <span>{x.title}</span>
+            {showProject
+              ? <small className="num">{x.projectCode}<span className={styles.mobileProgress}> · {x.progress}%</span></small>
+              : <small className={`num ${styles.mobileProgress}`}>{x.progress}%</small>}
           </button>
         ))}
       </div>
@@ -162,7 +167,7 @@ function Gantt({ rows, onOpen, showProject }: { rows: TaskRow[]; onOpen(t: TaskR
           <div className="gantt-head" style={{ width }}>
             {months.map((m) => <span key={m.left} className="gantt-month" style={{ left: m.left }}>{m.label}</span>)}
           </div>
-          <div style={{ position: 'relative' }}>
+          <div className={styles.timeline} style={{ position: 'relative' }}>
             {months.map((m) => <i key={m.left} className="gantt-grid" style={{ left: m.left }} />)}
             <i className="gantt-today" style={{ left: (toN(today) - range.from) * pxDay }} title={t('todayLine')} />
             {dated.map((x) => <GanttRow key={x.id} x={x} from={range.from} pxDay={pxDay} today={today} onOpen={onOpen} />)}
@@ -190,7 +195,8 @@ const GanttRow = memo(function GanttRow({ x, from, pxDay, today, onOpen }: { x: 
 
 /* ───────── Form ───────── */
 
-export function TaskForm({ value, projectId, onClose, onDone }: { value: TaskRow | 'new' | null; projectId?: string; onClose(): void; onDone(): void }) {
+export function TaskForm({ value, projectId, onClose, onDone, canEdit }: { value: TaskRow | 'new' | null; projectId?: string; onClose(): void; onDone(): void; canEdit: boolean }) {
+  const { isVisible } = useModuleVisibility();
   const t = useTranslations('tasks');
   const tc = useTranslations('common');
   const ts = useTranslations('enums.taskStatus');
@@ -208,18 +214,19 @@ export function TaskForm({ value, projectId, onClose, onDone }: { value: TaskRow
   const [confirmDel, setConfirmDel] = useState(false);
   useEffect(() => { if (value) f.setValues(blank()); }, [value]); // eslint-disable-line react-hooks/exhaustive-deps
   const v = f.values;
-  const { data: p } = useSWR<ProjectDetail>(value && v.projectId ? `/projects/${v.projectId}` : null);
+  const { data: p } = useSWR<ProjectDetail>(value && v.projectId && isVisible('projects') ? `/projects/${v.projectId}` : null);
   const { data: siblings } = useSWR<TaskRow[]>(value && v.projectId ? `/tasks?projectId=${v.projectId}` : null);
   const team: MemberRow[] = p?.members.filter((m) => m.active) ?? [];
   const locked = v.status === 'DONE' || v.status === 'PENDING';
   return (
     <>
-      <Drawer open={!!value} onClose={onClose} title={edit ? t('edit') : t('new')} sub={edit ? `${edit.projectCode ?? p?.code ?? ''} · ${edit.projectName ?? p?.name ?? ''}` : undefined} width={620}
-        footer={<>
+      <Drawer open={!!value} onClose={onClose} title={!canEdit ? tc('details') : edit ? t('edit') : t('new')} sub={edit ? `${edit.projectCode ?? p?.code ?? ''} · ${edit.projectName ?? p?.name ?? ''}` : undefined} width={620}
+        footer={canEdit && <>
           {edit && <button className="btn btn-quiet" style={{ marginRight: 'auto', color: 'var(--berry)' }} onClick={() => setConfirmDel(true)}><Trash2 size={14} />{tc('delete')}</button>}
           <button className="btn btn-ghost" onClick={onClose}>{tc('cancel')}</button><button form="task" className="btn btn-primary" disabled={f.busy}>{f.busy ? tc('saving') : tc('save')}</button></>}>
-        <form id="task" style={{ display: 'grid', gap: 18 }} onSubmit={async (e) => {
+        <form id="task" onSubmit={async (e) => {
           e.preventDefault();
+          if (!canEdit) return;
           const body = {
             ...(edit ? {} : { projectId: v.projectId }), title: v.title, ownerId: v.ownerId || null, priority: v.priority, status: v.status, startDate: v.startDate || null, dueDate: v.dueDate || null,
             progress: Number(v.progress) || 0, weight: v.weight || '1', estimatedHours: v.estimatedHours || null, dependsOnId: v.dependsOnId || null, notes: v.notes || null,
@@ -227,6 +234,7 @@ export function TaskForm({ value, projectId, onClose, onDone }: { value: TaskRow
           const r = await f.submit(() => api(edit ? `/tasks/${edit.id}` : '/tasks', { method: edit ? 'PATCH' : 'POST', body }), edit ? tc('saved') : tc('created'));
           if (r) { onDone(); onClose(); }
         }}>
+          <fieldset disabled={!canEdit} style={{ display: 'grid', gap: 18, border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           {!projectId && !edit && (
             <Field label={tc('project')} error={f.errors.projectId}>
               <Select required value={v.projectId} onChange={(e) => { f.set('projectId', e.target.value); f.set('ownerId', ''); f.set('dependsOnId', ''); }}>
@@ -263,7 +271,8 @@ export function TaskForm({ value, projectId, onClose, onDone }: { value: TaskRow
             </Select>
           </Field>
           <Field label={tc('notes')} optional><textarea className="textarea" rows={3} value={v.notes} onChange={(e) => f.set('notes', e.target.value)} /></Field>
-          {edit?.projectId && <p className="hint" style={{ margin: 0 }}><Link className="link-quiet" href={`/projects/${edit.projectId}?tab=activities`}>{tc('project')} →</Link></p>}
+          </fieldset>
+          {edit?.projectId && isVisible('projects') && <p className="hint" style={{ marginTop: 18 }}><Link className="link-quiet" href={`/projects/${edit.projectId}?tab=activities`}>{tc('project')} →</Link></p>}
           <FormError text={f.formError} />
         </form>
       </Drawer>

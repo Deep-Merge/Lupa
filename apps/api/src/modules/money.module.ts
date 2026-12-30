@@ -5,10 +5,10 @@ import { and, asc, desc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
 import { ForbiddenException } from '@nestjs/common';
 import { z } from 'zod';
 import {
-  D, PAYMENT_FLOW, checkPayment, checkPaymentEdit, checkReceipt, checkReversalOf, checkSettlement, grossApplied, sharedEditable, sharedVisible, withholdingTotal, type CompanyScope, type Payment,
+  D, PAYMENT_FLOW, canWrite, checkPayment, checkPaymentEdit, checkReceipt, checkReversalOf, checkSettlement, grossApplied, sharedEditable, sharedVisible, withholdingTotal, type CompanyScope, type Payment,
 } from '@lupa/core';
 import { bills, clients, expenses, instalments, orders, payments, projects, teamMembers, vendors } from '../db/schema.js';
-import { Area, AuditService, InScope, type AuthUser, type Db, fail, inScope, notFound, todayBogota } from '../common/common.js';
+import { Area, AuditService, InScope, type AuthUser, type Db, RuleException, fail, inScope, notFound, todayBogota } from '../common/common.js';
 import { DayStr, LedgerService, Money, MoneyOpt, patchOf } from '../common/ledger.js';
 import { activeBill, billReserved, projectSpend, withSettlement } from '../common/orders.js';
 
@@ -97,6 +97,7 @@ export class PaymentsController {
     const all = await companyPayments(this.db, companyId);
     fail(checkPayment(x, inst, all));
     if (inst && x.direction !== 'OUT') {
+      if (!inst.issueDate) throw new RuleException('instalmentNotIssued');
       const others = all.filter((p) => p.id !== x.id && p.instalmentId === inst.id && p.status !== 'REVERSED');
       const bal = D(inst.amount).minus(others.reduce((a, p) => a.plus(D(p.amount)).plus(D(p.withholding)), D(0))).toFixed(2);
       const bill = await activeBill(this.db, inst.id);
@@ -248,6 +249,7 @@ export class CostsController {
 
   /** A paid cost always carries its outgoing payment, so costs paid and treasury agree. */
   private async payOut(tx: Pick<Db, 'insert'>, u: AuthUser, e: typeof expenses.$inferSelect, method?: string | null) {
+    if (!canWrite(u, 'payments')) fail('forbidden');
     await tx.insert(payments).values({
       projectId: e.projectId, direction: 'OUT', expenseId: e.id, orderId: e.orderId, teamMemberId: e.teamMemberId, amount: e.amount, withholding: '0',
       date: e.date, reference: e.reference!, method: method ?? null, status: 'CONFIRMED', createdBy: u.id,
@@ -306,6 +308,7 @@ export class CostsController {
   @Post('expenses/:id/reverse')
   @HttpCode(200)
   async reverse(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: ReverseIn }) b: z.infer<typeof ReverseIn>) {
+    if (!canWrite(u, 'payments')) fail('forbidden');
     const [cur] = await this.db.select().from(expenses).where(eq(expenses.id, id));
     if (!cur) throw notFound();
     const pr = await this.ledger.project(u, scope, cur.projectId);
@@ -355,6 +358,7 @@ export class CostsController {
   /** Pays a team member: an approved staff cost and the outgoing payment, together. */
   @Post('team-payments')
   async payTeam(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Body({ schema: TeamPaymentIn }) b: z.infer<typeof TeamPaymentIn>) {
+    if (!canWrite(u, 'payments')) fail('forbidden');
     const pr = await this.ledger.project(u, scope, b.projectId);
     const m = await this.member(scope, b.teamMemberId, pr.companyId);
     fail(checkPayment({ projectId: b.projectId, direction: 'OUT', amount: b.amount, withholding: '0', reference: b.reference }, null, await companyPayments(this.db, pr.companyId)));

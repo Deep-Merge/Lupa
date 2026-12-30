@@ -1,7 +1,7 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import Link from 'next/link';
+import { ModuleLink } from '@/components/module-link';
 import useSWR from 'swr';
 import { useTranslations } from 'next-intl';
 import { Banknote, Building2, ClipboardList, Coins, Pencil, PiggyBank, Plus, Receipt, Trash2, Undo2, UserPlus, Users, Wallet } from 'lucide-react';
@@ -10,6 +10,7 @@ import { api, qs } from '@/lib/api';
 import { useForm } from '@/lib/form';
 import { todayBogota, useErrorText, useFmt, usePrefs, useToast } from '@/lib/providers';
 import type { CostsSummary, Engagement, ExpenseCategory, ExpenseRow, TeamMember, VendorRow } from '@/lib/types';
+import { useModuleVisibility } from '@/lib/modules';
 import { useMe } from '@/components/shell';
 import { ExpenseDrawer, METHODS, TeamPaymentDrawer } from '@/components/forms';
 import { OrderForm, type OrderFormValue } from '@/components/orders';
@@ -31,8 +32,10 @@ export default function Costs() {
   const fmt = useFmt();
   const { currency } = usePrefs();
   const me = useMe();
-  const can = !!me && canWrite(me.user.role, 'costs');
-  const canOrder = !!me && canWrite(me.user.role, 'orders');
+  const can = !!me && canWrite(me.user, 'costs');
+  const { isVisible } = useModuleVisibility();
+  const canPay = can && isVisible('payments') && canWrite(me.user, 'payments');
+  const canOrder = !!me && isVisible('orders') && canWrite(me.user, 'orders');
   const [tab, setTab] = useState<Tab>('expenses');
   const [cat, setCat] = useState<ExpenseCategory | 'all'>('all');
   const [exp, setExp] = useState(false);
@@ -120,10 +123,10 @@ export default function Costs() {
                       <div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{t('paidCop')}</div><div className="num" style={{ fontWeight: 650, fontSize: 16, whiteSpace: 'nowrap' }}>{fmt.compact(m.paidCop ?? 0, 'COP')}</div></div>
                       <div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{t('paidUsd')}</div><div className="num" style={{ fontWeight: 650, fontSize: 16, whiteSpace: 'nowrap' }}>{fmt.compact(m.paidUsd ?? 0, 'USD')}</div></div>
                     </div>
-                    {m.active && (can || canOrder) && (
+                    {m.active && (canPay || canOrder) && (
                       <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                         {canOrder && <button className="btn btn-ghost btn-sm" onClick={() => setOrder({ mode: 'new', type: 'EXPENSE', teamMemberId: m.id })}><ClipboardList size={14} />{t('requestFees')}</button>}
-                        {can && <button className="btn btn-ghost btn-sm" onClick={() => setPay({ memberId: m.id })}><Banknote size={14} />{t('payTeam')}</button>}
+                        {canPay && <button className="btn btn-ghost btn-sm" onClick={() => setPay({ memberId: m.id })}><Banknote size={14} />{t('payTeam')}</button>}
                       </div>
                     )}
                   </div>
@@ -154,8 +157,8 @@ export default function Costs() {
           )
         )}
       </Fade>
-      <ExpenseDrawer open={exp} onClose={() => setExp(false)} category={cat === 'all' ? undefined : cat} onDone={refresh} />
-      <ExpenseDialog e={detail} can={can} onClose={() => setDetail(null)} onDone={() => { refresh(); setDetail(null); }} />
+      <ExpenseDrawer canPay={canPay} open={exp} onClose={() => setExp(false)} category={cat === 'all' ? undefined : cat} onDone={refresh} />
+      <ExpenseDialog e={detail} can={can} canPay={canPay} onClose={() => setDetail(null)} onDone={() => { refresh(); setDetail(null); }} />
       <TeamPaymentDrawer open={!!pay} onClose={() => setPay(null)} memberId={pay?.memberId} onDone={refresh} />
       <MemberDialog value={member} onClose={() => setMember(null)} onDone={refresh} />
       <VendorDialog value={vendor} onClose={() => setVendor(null)} onDone={refresh} />
@@ -167,7 +170,7 @@ export default function Costs() {
 }
 
 /** Expense detail: its order, and the dated reversal of a paid cost (or paying / deleting a pending one). */
-function ExpenseDialog({ e, can, onClose, onDone }: { e: ExpenseRow | null; can: boolean; onClose(): void; onDone(): void }) {
+function ExpenseDialog({ e, can, canPay, onClose, onDone }: { e: ExpenseRow | null; can: boolean; canPay: boolean; onClose(): void; onDone(): void }) {
   const t = useTranslations('costs');
   const tc = useTranslations('common');
   const te = useTranslations('enums.expenseCategory');
@@ -194,8 +197,8 @@ function ExpenseDialog({ e, can, onClose, onDone }: { e: ExpenseRow | null; can:
       footer={mode === 'view' ? <>
         {can && e.status === 'PENDING' && <button className="btn btn-quiet" style={{ marginRight: 'auto' }} onClick={remove}><Trash2 size={15} />{t('deleteDraft')}</button>}
         <button className="btn btn-ghost" onClick={onClose}>{tc('close')}</button>
-        {can && e.status === 'PENDING' && <button className="btn btn-primary" onClick={() => setMode('pay')}><Banknote size={15} />{t('markPaid')}</button>}
-        {can && e.status === 'PAID' && <button className="btn btn-danger" onClick={() => setMode('reverse')}><Undo2 size={15} />{t('reverse')}</button>}
+        {canPay && e.status === 'PENDING' && <button className="btn btn-primary" onClick={() => setMode('pay')}><Banknote size={15} />{t('markPaid')}</button>}
+        {canPay && e.status === 'PAID' && <button className="btn btn-danger" onClick={() => setMode('reverse')}><Undo2 size={15} />{t('reverse')}</button>}
       </> : <>
         <button className="btn btn-ghost" onClick={() => setMode('view')}>{tc('cancel')}</button>
         <button className={`btn ${mode === 'reverse' ? 'btn-danger' : 'btn-primary'}`} disabled={f.busy || (mode === 'reverse' ? v.reason.trim().length < 5 : v.reference.trim().length < 2)} onClick={async () => {
@@ -207,15 +210,15 @@ function ExpenseDialog({ e, can, onClose, onDone }: { e: ExpenseRow | null; can:
       </>}>
       {mode === 'view' ? (
         <div style={{ display: 'grid', gap: 4 }}>
-          <div style={{ display: 'flex', gap: 8, alignItems: 'center', marginBottom: 10 }}>
+          <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center', marginBottom: 10 }}>
             <Badge value={e.status} label={tes(e.status)} /><span className="badge plain">{te(e.category)}</span>
             <b className="num" style={{ marginLeft: 'auto', fontSize: 20 }}>{fmt.money(e.amount, c)}</b>
           </div>
-          <Kv k={tc('project')} v={<Link className="link-teal" href={`/projects/${e.projectId}?tab=finance`}>{e.projectName}</Link>} />
+          <Kv k={tc('project')} v={<ModuleLink className="link-teal" href={`/projects/${e.projectId}?tab=finance`}>{e.projectName}</ModuleLink>} />
           <Kv k={tc('date')} v={<span className="num">{fmt.date(e.date)}</span>} />
           <Kv k={t('payee')} v={e.vendorName ?? e.teamMemberName ?? e.payee ?? '—'} />
           <Kv k={t('reference')} v={<span className="num">{e.reference ?? '—'}</span>} />
-          {e.orderNumber && <Kv k={t('order')} v={<Link className="link-teal num" href={`/orders?open=${e.orderId}`}>{e.orderNumber}</Link>} />}
+          {e.orderNumber && <Kv k={t('order')} v={<ModuleLink className="link-teal num" href={`/orders?open=${e.orderId}`}>{e.orderNumber}</ModuleLink>} />}
           {e.notes && <p style={{ margin: '8px 0 0', color: 'var(--muted)', fontSize: 14, whiteSpace: 'pre-wrap' }}>{e.notes}</p>}
           {e.status === 'REVERSED' && e.reversalReason && (
             <div style={{ marginTop: 10, padding: '10px 12px', borderRadius: 10, background: 'var(--berry-soft)', color: 'var(--berry)', fontSize: 13.5 }}>{t('reversed', { date: fmt.date(e.reversalDate), reason: e.reversalReason })}</div>

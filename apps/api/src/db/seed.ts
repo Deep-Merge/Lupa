@@ -156,6 +156,7 @@ async function main() {
   /* Cuentas de cobro with their radicado status */
   const bill = async (project: typeof pgn, i: string, n: number, status: typeof s.bills.$inferInsert['status'], filingNumber: string | null, filedAt: string | null, allDone: boolean) => {
     const inst = find(project, i);
+    if (!inst.issueDate || !inst.dueDate) throw new Error('Sample bills require dated instalments');
     const [b] = await db.insert(s.bills).values({ projectId: project.id, instalmentId: inst.id, number: `CC-${project.code}-${String(n).padStart(3, '0')}`, amount: inst.amount, taxBase: inst.amount, issueDate: inst.issueDate, dueDate: inst.dueDate, concept: inst.name, status, filingNumber, filedAt }).returning();
     await db.insert(s.billSupports).values((['REPORT', 'SUPERVISOR_CERT', 'PILA', 'RUT'] as const).map((kind, k) => ({ billId: b.id, kind, done: allDone || k >= 2 })));
   };

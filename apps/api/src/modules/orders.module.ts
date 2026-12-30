@@ -5,11 +5,11 @@ import { and, asc, desc, eq, inArray, ne, sql, type SQL } from 'drizzle-orm';
 import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
 import {
-  D, ORDER_FLOW, availableBudget, canApprove, checkOrderAction, checkOrderDraft, checkPayment, checkReceipt, checkSettlement, effective, grossApplied,
+  D, ORDER_FLOW, availableBudget, canApprove, canView, canWrite, checkOrderAction, checkOrderDraft, checkPayment, checkReceipt, checkSettlement, effective, grossApplied,
   isAuthorised, monthlyFlow, nextOrderNumber, orderEditable, sharedEditable, sharedVisible, withholdingTotal, type CompanyScope, type Currency, type OrderAction,
 } from '@lupa/core';
 import { bills, clients, expenses, instalments, orders, payments, projects, teamMembers, users, vendors } from '../db/schema.js';
-import { Area, AuditService, InScope, type AuthUser, type Db, fail, inScope, notFound, todayBogota } from '../common/common.js';
+import { Area, AuditService, InScope, type AuthUser, type Db, RuleException, fail, inScope, notFound, todayBogota } from '../common/common.js';
 import { DayStr, LedgerService, Money, MoneyOpt, patchOf } from '../common/ledger.js';
 import { billOpenBalance, billReserved, projectSpend, withSettlement } from '../common/orders.js';
 
@@ -109,7 +109,8 @@ export class OrdersController {
       const [b] = await this.db.select().from(bills).where(eq(bills.id, o.billId));
       if (b) billRoom = D(await billOpenBalance(this.db, b)).minus(D(await billReserved(this.db, b.id, o.id))).toFixed(2);
     }
-    return { ...row, budget: p.costBudget, available, billRoom, payments: pays, expenses: exps, canApprove: canApprove(u.role) && o.requestedBy !== u.id };
+    return { ...row, budget: p.costBudget, available, billRoom, payments: canView(u, 'payments') ? pays : [],
+      expenses: canView(u, 'costs') ? exps : [], canApprove: canApprove(u.role) && canWrite(u, 'orders') && o.requestedBy !== u.id };
   }
 
   /** Income orders point at an issued bill of the same project; expense counterparties must be reachable. */
@@ -198,6 +199,7 @@ export class OrdersController {
   async settle(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: SettleIn }) b: z.infer<typeof SettleIn>) {
     const { o, p } = await this.order(u, scope, id);
     if (!canApprove(u.role)) fail('approverRole');
+    if (!canWrite(u, 'payments') || (o.type === 'EXPENSE' && !canWrite(u, 'costs'))) fail('forbidden');
     const [row] = await withSettlement(this.db, [o]);
     const w = { retefuente: b.retefuente ?? '0', reteica: b.reteica ?? '0', reteiva: b.reteiva ?? '0' };
     const gross = o.type === 'INCOME' ? grossApplied(b.amount, w) : D(b.amount).toFixed(2);
@@ -207,6 +209,7 @@ export class OrdersController {
     if (o.type === 'INCOME') {
       const [bill] = await this.db.select().from(bills).where(eq(bills.id, o.billId!));
       const [inst] = await this.db.select().from(instalments).where(eq(instalments.id, bill.instalmentId));
+      if (!inst.issueDate) throw new RuleException('instalmentNotIssued');
       const withholding = withholdingTotal(w);
       fail(checkPayment({ projectId: p.id, direction: 'IN', instalmentId: inst.id, amount: b.amount, withholding, reference: b.reference }, inst, all));
       fail(checkReceipt({ amount: b.amount, date: b.date, ...w }, { issueDate: inst.issueDate, balance: await billOpenBalance(this.db, bill), reservedByOthers: await billReserved(this.db, bill.id, o.id) }, today));

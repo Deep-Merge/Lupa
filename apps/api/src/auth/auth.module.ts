@@ -10,10 +10,15 @@ import { Throttle } from '@nestjs/throttler';
 import { eq, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import { AuthStore } from './auth.store.js';
-import { users } from '../db/schema.js';
+import { effectiveAccess, type RoleOverrides } from '@lupa/core';
+import { settings, users } from '../db/schema.js';
 import { AuditService, type AuthUser, type Db, RuleException } from '../common/common.js';
 
-const publicUser = (u: typeof users.$inferSelect): AuthUser => ({ id: u.id, email: u.email, name: u.name, role: u.role, locale: u.locale, companyId: u.companyId });
+const withAccess = (db: Db) => db.select({ u: users, roles: settings.roleAccess }).from(users).leftJoin(settings, eq(settings.id, 1));
+const publicUser = (u: typeof users.$inferSelect, roles: RoleOverrides | null): AuthUser => ({
+  id: u.id, email: u.email, name: u.name, role: u.role, locale: u.locale, companyId: u.companyId,
+  access: effectiveAccess(u.role, roles?.[u.role]),
+});
 
 /** Reads the session cookie and loads an active user. */
 @Injectable()
@@ -23,8 +28,8 @@ export class SessionAuth extends SessionCookieProvider<AuthUser> {
     registry.registerProvider(this);
   }
   async validate(session: SessionRecord) {
-    const [u] = await this.db.select().from(users).where(eq(users.id, session.userId));
-    return u && u.status === 'ACTIVE' ? publicUser(u) : null;
+    const [row] = await withAccess(this.db).where(eq(users.id, session.userId));
+    return row?.u.status === 'ACTIVE' ? publicUser(row.u, row.roles) : null;
   }
 }
 
@@ -76,13 +81,14 @@ export class AuthController {
   @Post('sign-in')
   @HttpCode(200)
   async signIn(@Body({ schema: SignIn }) b: z.infer<typeof SignIn>) {
-    const [u] = await this.db.select().from(users).where(sql`lower(${users.email}) = ${b.email.trim().toLowerCase()}`);
+    const [row] = await withAccess(this.db).where(sql`lower(${users.email}) = ${b.email.trim().toLowerCase()}`);
+    const u = row?.u;
     const ok = await this.hasher.verify(b.password, u?.passwordHash);
     if (!ok || !u) throw new RuleException('badCredentials', 401);
     if (u.status === 'SUSPENDED') throw new RuleException('suspended', 403);
     const { session } = await this.signInService.signIn(u.id, { method: 'password' });
     await this.log(u, 'signIn', u.email);
-    return { mfa: session.mfa ?? null, user: session.mfa === 'pending' ? null : publicUser(u) };
+    return { mfa: session.mfa ?? null, user: session.mfa === 'pending' ? null : publicUser(u, row.roles) };
   }
 
   @Public()
@@ -92,8 +98,8 @@ export class AuthController {
   async verify(@Body({ schema: Code }) b: z.infer<typeof Code>) {
     const issued = await this.signInService.completeMfa({ code: b.code, recoveryCode: b.recoveryCode });
     if (!issued) throw new RuleException('badCode', 401);
-    const [u] = await this.db.select().from(users).where(eq(users.id, issued.session.userId));
-    return { mfa: issued.session.mfa, user: publicUser(u) };
+    const [row] = await withAccess(this.db).where(eq(users.id, issued.session.userId));
+    return { mfa: issued.session.mfa, user: publicUser(row.u, row.roles) };
   }
 
   @Public()
@@ -110,8 +116,8 @@ export class AuthController {
 
   @Patch('me')
   async prefs(@CurrentUser() user: AuthUser, @Body({ schema: Prefs }) b: z.infer<typeof Prefs>) {
-    const [u] = await this.db.update(users).set(b).where(eq(users.id, user.id)).returning();
-    return { user: publicUser(u) };
+    await this.db.update(users).set(b).where(eq(users.id, user.id));
+    return { user: { ...user, ...b } };
   }
 
   @Post('password')

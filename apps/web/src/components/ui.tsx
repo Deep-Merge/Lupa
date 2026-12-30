@@ -186,14 +186,14 @@ export function Drawer({ open, onClose, title, sub, children, footer, width = 52
             initial={{ opacity: 0, y: 18, scale: 0.97 }} animate={{ opacity: 1, y: 0, scale: 1 }} exit={{ opacity: 0, y: 10, scale: 0.98, transition: { duration: 0.16 } }}
             transition={{ type: 'spring', stiffness: 420, damping: 34 }}
             style={{ width: `min(${Math.max(width, 560)}px, calc(100vw - 32px))` }}>
-            <div style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, padding: '18px 22px 16px', borderBottom: '1px solid var(--line)' }}>
+            <div className="modal-head" style={{ display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 16, padding: '18px 22px 16px', borderBottom: '1px solid var(--line)' }}>
               <div>
                 <h2 className="serif" style={{ margin: 0, fontSize: 18, lineHeight: 1.3 }}>{title}</h2>
                 {sub && <p className="sub" style={{ marginTop: 4 }}>{sub}</p>}
               </div>
               <button className="btn btn-quiet btn-icon" onClick={onClose} aria-label={t('close')}><X /></button>
             </div>
-            <div className="thin" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '20px 22px 22px' }}>{children}</div>
+            <div className="modal-body thin" style={{ flex: 1, minHeight: 0, overflowY: 'auto', padding: '20px 22px 22px' }}>{children}</div>
             {footer && <div className="modal-foot">{footer}</div>}
           </motion.section>
         </div>
@@ -218,7 +218,7 @@ export function Dialog({ open, onClose, title, children, footer }: { open: boole
             className="modal" style={{ width: 'min(460px, 100%)', padding: 24 }}>
             <h2 className="serif" style={{ margin: '0 0 10px', fontSize: 18 }}>{title}</h2>
             {children}
-            {footer && <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, marginTop: 22 }}>{footer}</div>}
+            {footer && <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, flexWrap: 'wrap', marginTop: 22 }}>{footer}</div>}
           </motion.div>
         </div>
       )}
@@ -417,7 +417,7 @@ function Pager({ page, total, size, onPage }: { page: number; total: number; siz
 
 export function Kv({ k, v }: { k: ReactNode; v: ReactNode }) {
   return (
-    <div style={{ display: 'flex', justifyContent: 'space-between', gap: 16, padding: '9px 0', borderBottom: '1px solid var(--line)', fontSize: 13 }}>
+    <div className="kv" style={{ display: 'flex', justifyContent: 'space-between', gap: 16, padding: '9px 0', borderBottom: '1px solid var(--line)', fontSize: 13 }}>
       <span style={{ color: 'var(--muted)' }}>{k}</span>
       <span style={{ textAlign: 'right', fontWeight: 500 }}>{v}</span>
     </div>

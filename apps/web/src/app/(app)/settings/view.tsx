@@ -1,18 +1,21 @@
 'use client';
 
-import { useEffect, useState } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import useSWR from 'swr';
 import { useTranslations } from 'next-intl';
 import { ArrowUpRight, BellRing, Building2, FileSignature, FolderKanban, Mail, Pencil, Plus, Send, Trash2, Users } from 'lucide-react';
-import { ALERT_EVENTS, checkAlertRule, checkTaxId, type AlertEvent, type Currency } from '@lupa/core';
+import { ALERT_EVENTS, canWrite, checkAlertRule, checkTaxId, type AlertEvent, type Currency } from '@lupa/core';
 import { api } from '@/lib/api';
 import { useForm } from '@/lib/form';
 import { useErrorText, usePrefs, useToast } from '@/lib/providers';
-import type { AlertRuleRow, Company } from '@/lib/types';
+import type { AlertRuleRow, ClientRow, Company, GroupSettings } from '@/lib/types';
+import { useModuleVisibility } from '@/lib/modules';
 import { useAlertsRefresh } from '@/components/alerts';
 import { useMe } from '@/components/shell';
-import { useCompanies } from '@/components/company';
+import { CompanyTag, useCompanies } from '@/components/company';
+import { ClientDrawer } from '@/components/client-form';
 import { Badge, DataTable, Dialog, Drawer, ErrorState, Field, FormError, Grid, KpiCard, LoadingCards, PageHeader, Tabs } from '@/components/ui';
 import { Select } from '@/components/select';
 
@@ -36,7 +39,52 @@ export default function SettingsPage() {
   );
 }
 
-/* ───────── Mis empresas ───────── */
+/* ───────── Empresas ───────── */
+
+function DirectorySection({ title, sub, action, children }: {
+  title: string; sub: string; action: ReactNode; children: ReactNode;
+}) {
+  return (
+    <section aria-label={title} style={{ minWidth: 0, marginTop: 24 }}>
+      <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 12 }}>
+        <div><h2 style={{ margin: 0, fontSize: 16, fontWeight: 600 }}>{title}</h2><p className="sub" style={{ margin: '3px 0 0' }}>{sub}</p></div>
+        {action}
+      </div>
+      {children}
+    </section>
+  );
+}
+
+function ClientDirectory({ issuer, onCreated }: { issuer?: Company; onCreated(): void }) {
+  const t = useTranslations('companies');
+  const clients = useTranslations('clients');
+  const type = useTranslations('enums.clientType');
+  const me = useMe();
+  const [adding, setAdding] = useState(false);
+  const { data, error, mutate } = useSWR<ClientRow[]>('/clients');
+  const canCreate = me && canWrite(me.user, 'clients');
+  return (
+    <DirectorySection title={t('directory')} sub={issuer ? t('directoryFor', { name: issuer.shortName }) : t('directorySub')}
+      action={canCreate && <button className="btn btn-primary" onClick={() => setAdding(true)}><Plus size={16} />{clients('new')}</button>}>
+      {error ? <ErrorState onRetry={() => mutate()} /> : !data ? <LoadingCards n={1} /> :
+        <DataTable rows={data} csv="clientes" initialSort={{ key: 'name', dir: 1 }}
+          search={(c) => [c.name, c.taxId, c.taxId?.replace(/\D/g, ''), c.city, c.country, type(c.type)].join(' ')}
+          cols={[
+            { key: 'name', label: t('name'), sort: (c) => c.name, render: (c) => (
+              <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}>
+                <Link href={`/clients/${c.id}`} prefetch={false} style={{ display: 'inline-flex', alignItems: 'center', gap: 5, maxWidth: '100%', fontWeight: 600, color: 'var(--teal)' }}>
+                  <span>{c.name}</span><ArrowUpRight size={13} style={{ flexShrink: 0 }} aria-hidden />
+                </Link>
+                <CompanyTag id={c.companyId} />
+              </div>) },
+            { key: 'taxId', label: t('taxId'), sort: (c) => c.taxId ?? '', render: (c) => <span className="num">{c.taxId || '—'}</span> },
+            { key: 'type', label: clients('type'), sort: (c) => type(c.type), render: (c) => <span className="badge plain">{type(c.type)}</span> },
+            { key: 'loc', label: t('location'), sort: (c) => c.city ?? '', render: (c) => [c.city, c.country].filter(Boolean).join(', ') || '—' },
+          ]} />}
+      {canCreate && <ClientDrawer open={adding} onClose={() => setAdding(false)} onDone={() => { void mutate(); onCreated(); }} />}
+    </DirectorySection>
+  );
+}
 
 function CompaniesTab() {
   const t = useTranslations('companies');
@@ -46,50 +94,48 @@ function CompaniesTab() {
   const errText = useErrorText();
   const { data, error, mutate } = useCompanies();
   const [editing, setEditing] = useState<Company | 'new' | null>(null);
+  const { isVisible } = useModuleVisibility();
   const groupWide = !!me && !me.user.companyId;
   const prefs = usePrefs();
   const router = useRouter();
   if (error) return <ErrorState onRetry={() => mutate()} />;
   if (!data) return <LoadingCards n={4} />;
+  const issuer = data.length === 1 ? data[0] : data.find((c) => c.id === (me?.user.companyId || prefs.companyId));
   const total = (k: 'projects' | 'contracts' | 'clients') => data.reduce((n, c) => n + c[k], 0);
   const toggle = async (c: Company) => {
     try { await api(`/companies/${c.id}`, { method: 'PATCH', body: { active: !c.active } }); toast(tc('saved')); mutate(); } catch (e) { toast(errText(e), 'error'); }
   };
   return (
     <>
-      <div className="grid-kpi" style={{ marginBottom: 18 }}>
-        <KpiCard main label={t('kpiCompanies')} value={data.length} icon={Building2} note={`${data.filter((c) => c.active).length} ${t('active').toLowerCase()}`} />
+      <div className="grid grid-cols-2 gap-3 md:grid-cols-4">
+        <KpiCard main label={t('kpiCompanies')} value={data.length} icon={Building2} note={t('activeCount', { n: data.filter((c) => c.active).length })} />
         <KpiCard label={t('kpiClients')} value={total('clients')} icon={Users} />
         <KpiCard label={t('kpiContracts')} value={total('contracts')} icon={FileSignature} />
         <KpiCard label={t('kpiProjects')} value={total('projects')} icon={FolderKanban} />
       </div>
-      <div className="card" style={{ padding: 0 }}>
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, padding: '16px 20px', borderBottom: '1px solid var(--line)' }}>
-          <div><h2 style={{ margin: 0, fontSize: 15 }}>{t('title')}</h2><p className="sub" style={{ margin: '3px 0 0' }}>{t('sub')}</p></div>
-          {groupWide && <button className="btn btn-primary" onClick={() => setEditing('new')}><Plus size={16} />{t('new')}</button>}
-        </div>
-        <div style={{ padding: '6px 8px 8px' }}>
-          <DataTable rows={data} search={(c) => `${c.name} ${c.shortName} ${c.taxId} ${c.city ?? ''}`} initialSort={{ key: 'name', dir: 1 }} onRow={(c) => setEditing(c)} cols={[
+      <DirectorySection title={t('title')} sub={t('sub')}
+        action={groupWide && <button className="btn btn-ghost" onClick={() => setEditing('new')}><Plus size={16} />{t('new')}</button>}>
+          <DataTable rows={data} csv="emisoras" search={(c) => [c.name, c.shortName, c.taxId, c.taxId.replace(/\D/g, ''), c.city].join(' ')} initialSort={{ key: 'name', dir: 1 }} onRow={(c) => setEditing(c)} cols={[
             { key: 'name', label: t('name'), sort: (c) => c.name, render: (c) => (
               <div className="co-row">
                 <span className="co-mark">{c.billPrefix}</span>
-                <div style={{ minWidth: 0 }}><div style={{ fontWeight: 600 }}>{c.name}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{c.shortName}</div></div>
+                <div style={{ minWidth: 0, overflowWrap: 'anywhere' }}><div style={{ fontWeight: 600 }}>{c.name}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{c.shortName}</div></div>
               </div>) },
-            { key: 'taxId', label: t('taxId'), sort: (c) => c.taxId, render: (c) => <span className="num">{c.taxId}</span> },
+            { key: 'taxId', label: t('taxId'), sort: (c) => c.taxId, render: (c) => <span className="num" style={{ whiteSpace: 'nowrap' }}>{c.taxId}</span> },
             { key: 'loc', label: t('location'), hideSm: true, sort: (c) => c.city ?? '', render: (c) => <span>{[c.city, c.country].filter(Boolean).join(', ')}</span> },
             { key: 'records', label: t('records'), hideSm: true, align: 'r', sort: (c) => c.projects, render: (c) => (
               <span className="num" style={{ color: 'var(--muted)' }} title={`${t('kpiClients')} · ${t('kpiContracts')} · ${t('kpiProjects')}`}>{c.clients} · {c.contracts} · <b style={{ color: 'var(--ink)' }}>{c.projects}</b></span>) },
             { key: 'cur', label: t('baseCurrency'), hideSm: true, render: (c) => <span className="badge plain">{c.baseCurrency}</span> },
             { key: 'status', label: tc('status'), sort: (c) => (c.active ? 0 : 1), render: (c) => <Badge value={c.active ? 'teal' : 'berry'} label={c.active ? t('active') : t('inactive')} /> },
             { key: 'act', label: '', align: 'r', render: (c) => (
-              <span style={{ display: 'inline-flex', gap: 6 }} onClick={(e) => e.stopPropagation()}>
+              <span style={{ display: 'inline-flex', flexWrap: 'wrap', justifyContent: 'flex-end', gap: 6 }} onClick={(e) => e.stopPropagation()}>
                 <button className="btn btn-ghost btn-sm" onClick={() => setEditing(c)}><Pencil size={14} />{tc('edit')}</button>
-                {groupWide && c.active && <button className="btn btn-ghost btn-sm" onClick={() => { prefs.setCompanyId(c.id); router.push('/'); }}><ArrowUpRight size={14} />{t('openCompany')}</button>}
+                {groupWide && c.active && isVisible('dashboard') && <button className="btn btn-ghost btn-sm" onClick={() => { prefs.setCompanyId(c.id); router.push('/'); }}><ArrowUpRight size={14} />{t('openCompany')}</button>}
                 {groupWide && <button className="btn btn-quiet btn-sm" onClick={() => toggle(c)}>{c.active ? t('deactivate') : t('activate')}</button>}
               </span>) },
           ]} />
-        </div>
-      </div>
+      </DirectorySection>
+      {isVisible('clients') && <ClientDirectory issuer={issuer} onCreated={() => void mutate()} />}
       <CompanyForm company={editing} onClose={() => setEditing(null)} onDone={() => mutate()} />
     </>
   );
@@ -125,7 +171,7 @@ function CompanyForm({ company, onClose, onDone }: { company: Company | 'new' | 
         if (ok) { onDone(); onClose(); }
       }}>
         <div className="label" style={{ color: 'var(--teal)' }}>{t('identity')}</div>
-        <Field label={t('name')} error={f.errors.name}><input className="input" required autoFocus minLength={3} value={v.name} onChange={(e) => f.set('name', e.target.value)} placeholder="Lupa Consultores S.A.S." /></Field>
+        <Field label={t('name')} error={f.errors.name}><input className="input" required autoFocus minLength={3} value={v.name} onChange={(e) => f.set('name', e.target.value)} /></Field>
         <Grid>
           <Field label={t('shortName')} error={f.errors.shortName}><input className="input" required minLength={2} maxLength={40} value={v.shortName} onChange={(e) => f.set('shortName', e.target.value)} /></Field>
           <Field label={t('taxId')} hint={nitError ? undefined : t('taxIdHint')} error={nitError ?? f.errors.taxId}><input className="input num" required value={v.taxId} onChange={(e) => f.set('taxId', e.target.value)} placeholder="900.123.456-7" /></Field>
@@ -158,16 +204,17 @@ function CompanyForm({ company, onClose, onDone }: { company: Company | 'new' | 
 
 /* ───────── Group preferences ───────── */
 
-interface Group { orgName: string; baseCurrency: Currency; timezone: string }
-
 function GroupTab() {
   const t = useTranslations('companies');
   const tc = useTranslations('common');
   const tcur = useTranslations('enums.currency');
   const me = useMe();
-  const { data, error, mutate } = useSWR<Group>('/settings');
+  const { data, error, mutate } = useSWR<GroupSettings>('/settings');
   const f = useForm({ orgName: '', baseCurrency: 'COP' as Currency, timezone: 'America/Bogota' });
-  useEffect(() => { if (data) f.setValues({ ...data }); }, [data]); // eslint-disable-line react-hooks/exhaustive-deps
+  const { orgName, baseCurrency, timezone } = data ?? {};
+  useEffect(() => {
+    if (orgName && baseCurrency && timezone !== undefined) f.setValues({ orgName, baseCurrency, timezone });
+  }, [orgName, baseCurrency, timezone]); // eslint-disable-line react-hooks/exhaustive-deps
   const locked = !!me?.user.companyId;
   if (error) return <ErrorState onRetry={() => mutate()} />;
   if (!data) return <LoadingCards n={1} />;

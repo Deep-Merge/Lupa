@@ -33,7 +33,8 @@ describe('sales to cash P1 steps 5–12 (e2e)', () => {
     const [cl] = await t.db.insert(s.clients).values({ companyId: co.id, name: 'Cliente Cobro', type: 'PUBLIC' }).returning();
     const [k] = await t.db.insert(s.contracts).values({ companyId: co.id, clientId: cl.id, code: 'COB-1', name: 'Contrato cobro', type: 'SERVICES', currency: 'COP', amount: '50000000', baseAmount: '50000000', startDate: shift(-90), status: 'ACTIVE' }).returning();
     const [p] = await t.db.insert(s.projects).values({ companyId: co.id, clientId: cl.id, contractId: k.id, code: 'COB', name: 'Proyecto cobro', currency: 'COP', amount: '50000000', costBudget: '10000000', status: 'ACTIVE' }).returning();
-    Object.assign(ids, { project: p.id, company: co.id });
+    const [plan] = await t.db.insert(s.projects).values({ companyId: co.id, clientId: cl.id, code: 'PLAN', name: 'Plan sin fechas', currency: 'COP', amount: '1000000', status: 'ACTIVE' }).returning();
+    Object.assign(ids, { project: p.id, company: co.id, plan: plan.id });
     app = await startApp(t.url);
     fin = await signIn(app, 'fin@t.test', PASS);
     lead = await signIn(app, 'lead@t.test', PASS);
@@ -173,5 +174,34 @@ describe('sales to cash P1 steps 5–12 (e2e)', () => {
     expect((await fin.post('/bills').send({ instalmentId: ids.i2 })).body.number).toBe('CC-COB-003');
     expect((await lead.get('/bills')).status).toBe(403);
     expect((await lead.post(`/bills/${ids.bill}/commitments`).send({ contactDate: today, promisedDate: today, amount: '1' })).status).toBe(403);
+  });
+
+  it('keeps undated instalments in the plan, outside aging and alerts, until dates are supplied', async () => {
+    const project = `/projects/${ids.plan}`;
+    const path = `${project}/instalments`;
+    const pending = { issueDate: null, dueDate: null };
+    const dates = { issueDate: shift(2), dueDate: shift(32) };
+    const first = await fin.post(path).send({ name: 'Desembolso 1', amount: '600000', ...pending }).expect(201);
+    const id = first.body.id;
+    const item = `/instalments/${id}`;
+    expect(first.body).toMatchObject({ ...pending, status: 'PLANNED' });
+    await fin.post(path).send({ name: 'Desembolso 2', amount: '400000', ...dates }).expect(201);
+    expect((await fin.post(path).send({ name: 'Exceso', amount: '1', ...pending }).expect(422)).body.code).toBe('projectExceeded');
+
+    const detail = (await fin.get(project).expect(200)).body;
+    expect(detail.instalments).toContainEqual(expect.objectContaining({ id, ...pending, state: 'PLANNED', settled: '0.00' }));
+    expect(detail.metrics).toMatchObject({ billed: '0.00', receivable: '0.00', overdue: '0.00', toBill: '1000000.00' });
+    const receivables = (await fin.get('/receivables').expect(200)).body;
+    expect(receivables.toBill).toContainEqual(expect.objectContaining({ id, ...pending, amount: '600000.00' }));
+    expect(receivables.rows).not.toContainEqual(expect.objectContaining({ id }));
+    expect((await fin.get('/notifications').expect(200)).body).not.toContainEqual(expect.objectContaining({ refId: id }));
+
+    for (const change of [{ issueDate: today }, { dueDate: today }, { status: 'ISSUED' }]) {
+      expect((await fin.patch(item).send(change).expect(422)).body.code).toBe('instalmentDatesRequired');
+    }
+    expect((await fin.post('/bills').send({ instalmentId: id }).expect(422)).body.code).toBe('instalmentDatesRequired');
+    expect((await fin.patch(item).send(dates).expect(200)).body).toMatchObject({ id, ...dates, status: 'PLANNED' });
+    expect((await fin.patch(item).send(pending).expect(200)).body).toMatchObject({ id, ...pending, status: 'PLANNED' });
+    expect((await fin.post('/bills').send({ instalmentId: id, ...dates }).expect(201)).body).toMatchObject({ ...dates, status: 'DRAFT' });
   });
 });

@@ -2,16 +2,19 @@ import { Body, Controller, Delete, Get, HttpCode, Module, Param, Patch, Post, Qu
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { CurrentUser } from '@nestjs/authentication';
 import { and, asc, desc, eq, inArray, ne, sql } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
+import { ContractImportController } from './contract-import.js';
 import { z } from 'zod';
 import { Decimal } from 'decimal.js';
 import {
-  D, balance, checkAmendment, checkContract, checkContractEdit, contractValueAt, inCompany, instalmentState, seesMoney, sum, type CompanyScope, type Currency,
+  D, balance, checkAmendment, checkContract, checkContractEdit, contractValueAt, inCompany, instalmentState, isIssued, seesMoney, sum, type CompanyScope, type Currency,
+  canView, canWrite, isOwnParty, partyTaxId, resolveParty, sameParty,
 } from '@lupa/core';
 import {
   amendments, bills, clients, companies, contacts, contracts, documents, instalments, opportunities, payments, projects, quotes,
 } from '../db/schema.js';
 import {
-  Area, AuditService, InScope, type AuthUser, type Db, fail, inScope, notFound, RuleException, targetCompany, todayBogota, uniqueViolation,
+  Area, AuditService, InScope, type AuthUser, type Db, type Tx, fail, inScope, notFound, RuleException, targetCompany, todayBogota, uniqueViolation,
 } from '../common/common.js';
 import { Cur, DayStr, LedgerService, Money, patchOf } from '../common/ledger.js';
 
@@ -40,7 +43,7 @@ const ContactIn = z.object({
 });
 
 /** The client, if it belongs to a company in scope. Otherwise 404. */
-export async function clientInScope(db: Db, scope: CompanyScope, id: string | null | undefined) {
+export async function clientInScope(db: Tx, scope: CompanyScope, id: string | null | undefined) {
   if (!id) throw notFound();
   const [c] = await db.select().from(clients).where(eq(clients.id, id));
   if (!c || !inCompany(scope, c.companyId)) throw notFound();
@@ -59,13 +62,15 @@ export class ClientsController {
   constructor(@InjectDrizzle() private readonly db: Db, private readonly audit: AuditService, private readonly ledger: LedgerService) {}
 
   @Get()
-  list(@InScope() scope: CompanyScope) {
+  async list(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope) {
+    const visible = await this.ledger.visibleProjectIds(u);
+    const assigned = visible ? sql`and k.id in ${visible.length ? visible : sql`(null)`}` : sql``;
     return this.db
       .select({
         id: clients.id, companyId: clients.companyId, name: clients.name, taxId: clients.taxId, type: clients.type, sector: clients.sector, city: clients.city, country: clients.country,
         // Qualified by hand: in a one-table query drizzle prints bare column names, which the subquery would misread.
-        contracts: sql<number>`(select count(*)::int from contracts k where k.client_id = clients.id)`,
-        projects: sql<number>`(select count(*)::int from projects k where k.client_id = clients.id)`,
+        contracts: canView(u, 'contracts') ? sql<number>`(select count(*)::int from contracts k where k.client_id = clients.id)` : sql<number>`0`,
+        projects: canView(u, 'projects') ? sql<number>`(select count(*)::int from projects k where k.client_id = clients.id ${assigned})` : sql<number>`0`,
       })
       .from(clients)
       .where(inScope(clients.companyId, scope))
@@ -73,14 +78,16 @@ export class ClientsController {
   }
 
   @Get(':id')
-  async get(@InScope() scope: CompanyScope, @Param('id') id: string) {
+  async get(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string) {
     const c = await clientInScope(this.db, scope, id);
+    const visible = await this.ledger.visibleProjectIds(u);
     const [cs, ks, ps] = await Promise.all([
       this.db.select().from(contacts).where(eq(contacts.clientId, id)).orderBy(asc(contacts.name)),
       this.db.select().from(contracts).where(eq(contracts.clientId, id)).orderBy(asc(contracts.startDate)),
       this.db.select({ id: projects.id, code: projects.code, name: projects.name, status: projects.status, currency: projects.currency, amount: projects.amount }).from(projects).where(eq(projects.clientId, id)),
     ]);
-    return { ...c, contacts: cs, contracts: ks, projects: ps };
+    return { ...c, contacts: cs, contracts: canView(u, 'contracts') ? ks : [],
+      projects: canView(u, 'projects') ? ps.filter((p) => !visible || visible.includes(p.id)) : [] };
   }
 
   /** Client 360: counts, receivables per currency at the cut-off, and the projects. Money only for roles that see it. */
@@ -90,24 +97,26 @@ export class ClientsController {
     const c = await clientInScope(this.db, scope, id);
     const [primary] = await this.db.select().from(contacts).where(eq(contacts.clientId, id)).orderBy(desc(contacts.isPrimary), asc(contacts.name)).limit(1);
     const count = (t: typeof contracts | typeof opportunities | typeof quotes) => this.db.select({ n: sql<number>`count(*)::int` }).from(t).where(eq(t.clientId, id)).then((r) => r[0].n);
-    const [nContracts, nOpps, nQuotes] = await Promise.all([count(contracts), count(opportunities), count(quotes)]);
+    const [nContracts, nOpps, nQuotes] = await Promise.all([
+      canView(u, 'contracts') ? count(contracts) : 0, canView(u, 'opportunities') ? count(opportunities) : 0, canView(u, 'quotes') ? count(quotes) : 0,
+    ]);
     const visible = await this.ledger.visibleProjectIds(u);
     const l = await this.ledger.load({ clientId: id, companies: scope, projectIds: visible ?? undefined });
     const receivable: Record<Currency, string> = { COP: '0.00', USD: '0.00' };
     const overdue: Record<Currency, string> = { COP: '0.00', USD: '0.00' };
     if (seesMoney(u.role)) {
       for (const cur of ['COP', 'USD'] as const) {
-        const ins = l.instalments.filter((i) => i.status === 'ISSUED' && i.issueDate <= cutoff && l.projectRows.find((p) => p.id === i.projectId)?.currency === cur);
+        const ins = l.instalments.filter((i) => isIssued(i, cutoff) && l.projectRows.find((p) => p.id === i.projectId)?.currency === cur);
         receivable[cur] = sum(ins, (i) => balance(i, l.payments, cutoff)).toFixed(2);
         overdue[cur] = sum(ins.filter((i) => instalmentState(i, l.payments, cutoff) === 'OVERDUE'), (i) => balance(i, l.payments, cutoff)).toFixed(2);
       }
     }
     return {
       client: c, contact: primary ?? null, cutoff,
-      counts: { contracts: nContracts, projects: l.projectRows.length, opportunities: nOpps, quotes: nQuotes },
+      counts: { contracts: nContracts, projects: canView(u, 'projects') ? l.projectRows.length : 0, opportunities: nOpps, quotes: nQuotes },
       receivable: seesMoney(u.role) ? receivable : null,
       overdue: seesMoney(u.role) ? overdue : null,
-      projects: l.projectRows.map((p) => ({ id: p.id, code: p.code, name: p.name, status: p.status, progress: p.progress, currency: p.currency, ...(seesMoney(u.role) ? { amount: p.amount } : {}) })),
+      projects: canView(u, 'projects') ? l.projectRows.map((p) => ({ id: p.id, code: p.code, name: p.name, status: p.status, progress: p.progress, currency: p.currency, ...(seesMoney(u.role) ? { amount: p.amount } : {}) })) : [],
     };
   }
 
@@ -120,8 +129,9 @@ export class ClientsController {
     const cutoff = cutoffQ ?? todayBogota();
     const c = await clientInScope(this.db, scope, id);
     const [co] = await this.db.select({ name: companies.name, shortName: companies.shortName }).from(companies).where(eq(companies.id, c.companyId));
+    const visible = canView(u, 'projects') ? await this.ledger.visibleProjectIds(u) : [];
     const ps = await this.db.select({ id: projects.id, code: projects.code, name: projects.name, status: projects.status, progress: projects.progress, currency: projects.currency, startDate: projects.startDate, endDate: projects.endDate })
-      .from(projects).where(and(eq(projects.clientId, id), ne(projects.status, 'PLANNING')));
+      .from(projects).where(and(eq(projects.clientId, id), ne(projects.status, 'PLANNING'), visible ? inArray(projects.id, visible) : undefined));
     const ids = ps.map((p) => p.id);
     const [bs, ins, pays, docs] = ids.length ? await Promise.all([
       this.db.select({ id: bills.id, projectId: bills.projectId, instalmentId: bills.instalmentId, number: bills.number, amount: bills.amount, issueDate: bills.issueDate, status: bills.status, filingNumber: bills.filingNumber })
@@ -135,11 +145,11 @@ export class ClientsController {
     return {
       company: co, client: { id: c.id, name: c.name }, cutoff,
       projects: ps,
-      bills: bs.map((b) => {
+      bills: canView(u, 'billing') ? bs.map((b) => {
         const i = ins.find((x) => x.id === b.instalmentId);
         return { ...b, dueDate: i?.dueDate ?? null, balance: i ? balance(i, pays, cutoff).toFixed(2) : b.amount, state: i ? instalmentState(i, pays, cutoff) : null, currency: ps.find((p) => p.id === b.projectId)?.currency };
-      }),
-      documents: docs.filter((d) => d.currentVersion > 0),
+      }) : [],
+      documents: canView(u, 'documents') ? docs.filter((d) => d.currentVersion > 0) : [],
     };
   }
 
@@ -200,6 +210,11 @@ export class ClientsController {
 
 const ContractIn = z.object({
   clientId: z.uuid(),
+  engagement: z.enum(['DIRECT', 'SUBCONTRACT']).default('DIRECT'),
+  beneficiaryId: z.uuid().nullish(),
+  parentCode: z.string().trim().max(80).nullish(),
+  parentAmount: Money.nullish(),
+  parentCurrency: Cur.nullish(),
   code: z.string().trim().min(2).max(40),
   name: z.string().trim().min(2).max(200),
   type: z.enum(['SERVICES', 'CONSULTING', 'LICENSE', 'SUPPLY', 'SUPPORT', 'OTHER']),
@@ -214,6 +229,39 @@ const ContractIn = z.object({
   rp: z.string().trim().max(40).nullish(),
   notes: z.string().max(2000).nullish(),
 });
+type ContractBody = z.infer<typeof ContractIn>;
+const PartyIn = z.union([
+  z.strictObject({
+    id: z.uuid(),
+    expected: z.strictObject({ name: z.string(), taxId: z.string().nullable() }).optional(),
+  }),
+  ClientIn.pick({ name: true, taxId: true, type: true, country: true }).strict(),
+]);
+const ReviewedContract = ContractIn.omit({ clientId: true, beneficiaryId: true }).extend({
+  companyId: z.uuid(), payer: PartyIn, beneficiary: PartyIn.nullish(),
+  startDate: z.iso.date(), endDate: z.iso.date().nullish(),
+}).strict();
+const beneficiary = alias(clients, 'beneficiary');
+
+/** Only clientId and amount feed the ledger. The main agreement is contextual. */
+async function engagementFields(db: Tx, companyId: string, input: Pick<ContractBody,
+  'engagement' | 'clientId' | 'beneficiaryId' | 'parentCode' | 'parentAmount' | 'parentCurrency' | 'currency'
+>) {
+  if (input.engagement === 'DIRECT') {
+    return { beneficiaryId: null, parentCode: null, parentAmount: null, parentCurrency: null };
+  }
+  if (!input.beneficiaryId) throw new RuleException('beneficiaryRequired');
+  if (input.beneficiaryId.toLowerCase() === input.clientId.toLowerCase()) fail('beneficiaryIsPayer');
+  const entity = await clientInScope(db, [companyId], input.beneficiaryId);
+  const parentAmount = input.parentAmount ?? null;
+  if (parentAmount !== null && D(parentAmount).lte(0)) fail('amountPositive');
+  return {
+    beneficiaryId: entity.id,
+    parentCode: input.parentCode || null,
+    parentAmount,
+    parentCurrency: parentAmount === null ? null : (input.parentCurrency ?? input.currency),
+  };
+}
 
 const AmendmentIn = z.object({
   type: z.enum(['ADDITION', 'REDUCTION', 'EXTENSION']),
@@ -263,70 +311,78 @@ export async function applyAmendment(db: Db, audit: AuditService, u: AuthUser, c
 @Area('contracts')
 @Controller('contracts')
 export class ContractsController {
-  constructor(@InjectDrizzle() private readonly db: Db, private readonly audit: AuditService) {}
+  constructor(@InjectDrizzle() private readonly db: Db, private readonly audit: AuditService, private readonly ledger: LedgerService) {}
+
+  private withNames() {
+    return this.db.select({ c: contracts, clientName: clients.name, beneficiaryName: beneficiary.name })
+      .from(contracts).innerJoin(clients, eq(clients.id, contracts.clientId))
+      .leftJoin(beneficiary, and(eq(beneficiary.id, contracts.beneficiaryId), eq(beneficiary.companyId, contracts.companyId)));
+  }
 
   @Get()
   async list(@InScope() scope: CompanyScope, @Query('cutoff') cutoffQ?: string) {
     const cutoff = cutoffQ ?? todayBogota();
     const am = await this.db.select({ contractId: amendments.contractId, type: amendments.type, amount: amendments.amount, effectiveDate: amendments.effectiveDate })
       .from(amendments).where(inScope(amendments.companyId, scope));
-    const rows = await this.db
-      .select({ c: contracts, clientName: clients.name })
-      .from(contracts).innerJoin(clients, eq(clients.id, contracts.clientId))
+    const rows = await this.withNames()
       .where(inScope(contracts.companyId, scope))
       .orderBy(asc(contracts.startDate));
     const ps = await this.db.select({ contractId: projects.contractId, amount: projects.amount }).from(projects).where(inScope(projects.companyId, scope));
-    return rows.map(({ c, clientName }) => {
+    return rows.map(({ c, clientName, beneficiaryName }) => {
       const allocated = sum(ps.filter((p) => p.contractId === c.id), (p) => p.amount);
       const mine = am.filter((a) => a.contractId === c.id);
       return {
-        ...c, clientName, allocated: allocated.toFixed(2), available: new Decimal(c.amount).minus(allocated).toFixed(2),
+        ...c, clientName, beneficiaryName, allocated: allocated.toFixed(2), available: new Decimal(c.amount).minus(allocated).toFixed(2),
         valueAtCutoff: contractValueAt(c.baseAmount, mine, cutoff), amendments: mine.length,
       };
     });
   }
 
-  private async contractInScope(scope: CompanyScope, id: string) {
-    const [c] = await this.db.select().from(contracts).where(eq(contracts.id, id));
-    if (!c || !inCompany(scope, c.companyId)) throw notFound();
+  private async contractInScope(scope: CompanyScope, id: string, tx?: Tx) {
+    const query = (tx ?? this.db).select().from(contracts).where(and(eq(contracts.id, id), inScope(contracts.companyId, scope)));
+    const [c] = await (tx ? query.for('update') : query);
+    if (!c) throw notFound();
     return c;
   }
 
   @Get(':id')
-  async get(@InScope() scope: CompanyScope, @Param('id') id: string) {
-    const c = await this.contractInScope(scope, id);
-    const [cl] = await this.db.select({ name: clients.name }).from(clients).where(eq(clients.id, c.clientId));
+  async get(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string) {
+    const [row] = await this.withNames().where(and(eq(contracts.id, id), inScope(contracts.companyId, scope)));
+    if (!row) throw notFound();
+    const { c, clientName, beneficiaryName } = row;
     const ps = await this.db.select().from(projects).where(eq(projects.contractId, id));
     const allocated = sum(ps, (p) => p.amount);
-    return { ...c, clientName: cl?.name ?? '', projects: ps, allocated: allocated.toFixed(2), available: new Decimal(c.amount).minus(allocated).toFixed(2) };
+    const visible = canView(u, 'projects') ? await this.ledger.visibleProjectIds(u) : [];
+    return { ...c, clientName, beneficiaryName, projects: ps.filter((p) => !visible || visible.includes(p.id)),
+      allocated: allocated.toFixed(2), available: new Decimal(c.amount).minus(allocated).toFixed(2) };
   }
 
   /** History: every amendment, oldest first, with the project it went to. */
   @Get(':id/amendments')
-  async history(@InScope() scope: CompanyScope, @Param('id') id: string) {
+  async history(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string) {
     await this.contractInScope(scope, id);
+    const visible = canView(u, 'projects') ? await this.ledger.visibleProjectIds(u) : [];
     return this.db.select({ a: amendments, projectName: projects.name, quoteNumber: quotes.number })
       .from(amendments).leftJoin(projects, eq(projects.id, amendments.projectId)).leftJoin(quotes, eq(quotes.id, amendments.quoteId))
       .where(eq(amendments.contractId, id)).orderBy(asc(amendments.effectiveDate), asc(amendments.createdAt))
-      .then((rows) => rows.map((r) => ({ ...r.a, projectName: r.projectName, quoteNumber: r.quoteNumber })));
+      .then((rows) => rows.map((r) => ({ ...r.a, projectName: visible && (!r.a.projectId || !visible.includes(r.a.projectId)) ? null : r.projectName,
+        quoteNumber: canView(u, 'quotes') ? r.quoteNumber : null })));
   }
 
   @Post(':id/amendments')
   async amend(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: AmendmentIn }) b: AmendmentBody, @Query('cutoff') cutoffQ?: string) {
     await this.contractInScope(scope, id);
     if (b.quoteId) fail('quoteFromChange');
+    if (b.projectId && !canWrite(u, 'projects')) fail('forbidden');
     return applyAmendment(this.db, this.audit, u, id, b, cutoffQ ?? todayBogota());
   }
 
-  /** A contract belongs to its client's company. */
-  @Post()
-  async create(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Body({ schema: ContractIn }) b: z.infer<typeof ContractIn>) {
+  private async insertContract(tx: Tx, u: AuthUser, companyId: string, b: ContractBody) {
     fail(checkContract(b));
-    const client = await clientInScope(this.db, scope, b.clientId);
-    await activeCompany(this.db, client.companyId);
+    const fields = await engagementFields(tx, companyId, b);
     try {
-      const [c] = await this.db.insert(contracts).values({ ...b, baseAmount: b.amount, companyId: client.companyId }).returning();
-      await this.audit.log(u, 'create', 'contract', c.id, `${c.code} · ${c.name}`, undefined, { companyId: c.companyId });
+      const [c] = await tx.insert(contracts).values({ ...b, ...fields, baseAmount: b.amount, companyId }).returning();
+      await this.audit.log(u, 'create', 'contract', c.id, `${c.code} · ${c.name}`, undefined, { companyId, tx });
       return c;
     } catch (e) {
       if (uniqueViolation(e)) throw new RuleException('duplicateCode');
@@ -334,27 +390,92 @@ export class ContractsController {
     }
   }
 
+  /** A contract belongs to its client's company. */
+  @Post()
+  async create(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Body({ schema: ContractIn }) b: ContractBody) {
+    const client = await clientInScope(this.db, scope, b.clientId);
+    await activeCompany(this.db, client.companyId);
+    return this.db.transaction((tx) => this.insertContract(tx, u, client.companyId, b));
+  }
+
+  /** Save only the reviewed form. The PDF reader has no write access to this workflow. */
+  @Post('from-pdf')
+  async createReviewed(
+    @CurrentUser() u: AuthUser, @InScope() scope: CompanyScope,
+    @Body({ schema: ReviewedContract }) body: z.infer<typeof ReviewedContract>,
+  ) {
+    const { payer, beneficiary: endClient, companyId: requested, ...terms } = body;
+    const companyId = targetCompany(scope, requested);
+    if (terms.engagement === 'DIRECT' && endClient) throw new RuleException('partyConflict');
+    if (terms.engagement === 'SUBCONTRACT' && !endClient) throw new RuleException('beneficiaryRequired');
+
+    return this.db.transaction(async (tx) => {
+      // Serialize competing imports for this one company, then read fresh identities under the lock.
+      const [own] = await tx.select({
+        name: companies.name, shortName: companies.shortName, taxId: companies.taxId, country: companies.country, active: companies.active,
+      }).from(companies).where(eq(companies.id, companyId)).for('update');
+      if (!own) throw notFound();
+      if (!own.active) throw new RuleException('companyInactive');
+      const identity = { id: clients.id, name: clients.name, taxId: clients.taxId, country: clients.country };
+      const roster = await tx.select(identity).from(clients).where(eq(clients.companyId, companyId)).for('share');
+      const resolve = async (candidate: z.infer<typeof PartyIn>) => {
+        if ('id' in candidate) {
+          const row = roster.find((c) => c.id === candidate.id.toLowerCase());
+          if (!row) throw notFound();
+          if (isOwnParty(row, own)) throw new RuleException('partyIsCompany');
+          const expected = candidate.expected;
+          if (expected && (row.name !== expected.name || row.taxId !== expected.taxId)) {
+            throw new RuleException('partyConflict');
+          }
+          return row;
+        }
+        const colombian = /^(co|col|colombia)$/i.test(candidate.country);
+        if ((candidate.type === 'INTERNATIONAL') === colombian) throw new RuleException('partyCountryRequired');
+        const decision = resolveParty(candidate, roster, own);
+        if (decision.kind === 'error') throw new RuleException(decision.error);
+        if (decision.kind === 'existing') return roster.find((c) => c.id === decision.id)!;
+        if (!canWrite(u, 'clients')) throw new RuleException('forbidden', 403);
+        try {
+          const [c] = await tx.insert(clients).values({
+            ...candidate, taxId: partyTaxId(candidate), companyId,
+          }).returning(identity);
+          roster.push(c);
+          await this.audit.log(u, 'create', 'client', c.id, c.name, undefined, { companyId, tx });
+          return c;
+        } catch (e) {
+          if (uniqueViolation(e)) throw new RuleException('duplicateClient');
+          throw e;
+        }
+      };
+      const client = await resolve(payer);
+      const entity = endClient ? await resolve(endClient) : null;
+      if (entity && (client.id === entity.id || sameParty(client, entity))) throw new RuleException('beneficiaryIsPayer');
+      return this.insertContract(tx, u, companyId, { ...terms, clientId: client.id, beneficiaryId: entity?.id ?? null });
+    });
+  }
+
   @Patch(':id')
-  async update(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: patchOf(ContractIn) }) b: Partial<z.infer<typeof ContractIn>>) {
-    const cur = await this.contractInScope(scope, id);
-    const next = { ...cur, ...b };
-    fail(checkContract(next));
-    fail(checkContractEdit(cur, b));
-    if (b.clientId && b.clientId !== cur.clientId) {
-      const client = await clientInScope(this.db, scope, b.clientId);
-      if (client.companyId !== cur.companyId) fail('companyLocked');
-    }
-    const ps = await this.db.select().from(projects).where(eq(projects.contractId, id));
-    if (b.amount && sum(ps, (p) => p.amount).gt(new Decimal(b.amount))) fail('contractExceeded');
-    if ((b.currency && b.currency !== cur.currency) || (b.clientId && b.clientId !== cur.clientId)) {
-      if (ps.length) fail('contractMismatch');
-    }
+  async update(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: patchOf(ContractIn) }) b: Partial<ContractBody>) {
     try {
-      // While a draft, the value is still the signed value.
-      const patch = cur.status === 'DRAFT' && b.amount ? { ...b, baseAmount: b.amount } : b;
-      const [c] = await this.db.update(contracts).set(patch).where(eq(contracts.id, id)).returning();
-      await this.audit.log(u, 'update', 'contract', id, `${c.code} · ${c.name}`, b, { companyId: c.companyId });
-      return c;
+      return await this.db.transaction(async (tx) => {
+        // Validate the merged record under the same lock used by amendments.
+        const cur = await this.contractInScope(scope, id, tx);
+        const next = { ...cur, ...b };
+        fail(checkContract(next));
+        fail(checkContractEdit(cur, b));
+        if (next.clientId !== cur.clientId) {
+          const client = await clientInScope(tx, scope, next.clientId);
+          if (client.companyId !== cur.companyId) fail('companyLocked');
+        }
+        const ps = await tx.select({ amount: projects.amount }).from(projects).where(eq(projects.contractId, id));
+        if (b.amount && sum(ps, (p) => p.amount).gt(new Decimal(b.amount))) fail('contractExceeded');
+        if (ps.length && (next.currency !== cur.currency || next.clientId !== cur.clientId)) fail('contractMismatch');
+        const fields = await engagementFields(tx, cur.companyId, next);
+        const patch = { ...b, ...fields, ...(cur.status === 'DRAFT' && b.amount ? { baseAmount: b.amount } : {}) };
+        const [c] = await tx.update(contracts).set(patch).where(eq(contracts.id, id)).returning();
+        await this.audit.log(u, 'update', 'contract', id, `${c.code} · ${c.name}`, patch, { companyId: c.companyId, tx });
+        return c;
+      });
     } catch (e) {
       if (uniqueViolation(e)) throw new RuleException('duplicateCode');
       throw e;
@@ -362,5 +483,5 @@ export class ContractsController {
   }
 }
 
-@Module({ controllers: [ClientsController, ContractsController] })
+@Module({ controllers: [ClientsController, ContractsController, ContractImportController] })
 export class ClientsModule {}

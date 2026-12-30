@@ -6,6 +6,7 @@ import useSWR from 'swr';
 import { useTranslations } from 'next-intl';
 import { Building2, FolderKanban, Globe2, Landmark, Plus } from 'lucide-react';
 import { canWrite } from '@lupa/core';
+import { useModuleVisibility } from '@/lib/modules';
 import type { ClientRow, ClientType } from '@/lib/types';
 import { useMe } from '@/components/shell';
 import { CLIENT_TYPES, ClientDrawer } from '@/components/client-form';
@@ -20,6 +21,8 @@ export default function Clients() {
   const tt = useTranslations('enums.clientType');
   const router = useRouter();
   const me = useMe();
+  const { isVisible } = useModuleVisibility();
+  const showClients = isVisible('clients');
   const { data, error, mutate } = useSWR<ClientRow[]>('/clients');
   const [creating, setCreating] = useState(false);
   const [type, setType] = useState<'ALL' | ClientType>('ALL');
@@ -28,7 +31,7 @@ export default function Clients() {
   return (
     <>
       <PageHeader title={t('title')} sub={t('subtitle')}
-        actions={me && canWrite(me.user.role, 'clients') && <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={16} />{t('new')}</button>} />
+        actions={me && canWrite(me.user, 'clients') && <button className="btn btn-primary" onClick={() => setCreating(true)}><Plus size={16} />{t('new')}</button>} />
       {error ? <ErrorState onRetry={() => mutate()} /> : !data ? <LoadingCards n={3} /> : (
         <Stagger style={{ display: 'grid', gap: 18 }}>
           <div className="grid-kpi">
@@ -38,7 +41,7 @@ export default function Clients() {
             <Item><KpiCard label={t('kpiIntl')} value={<span className="num">{n('INTERNATIONAL')}</span>} icon={Globe2} /></Item>
           </div>
           <Item>
-            <DataTable rows={rows} onRow={(c) => router.push(`/clients/${c.id}`)} search={(c) => `${c.name} ${c.taxId ?? ''} ${c.city ?? ''} ${c.sector ?? ''} ${c.country ?? ''}`} initialSort={{ key: 'name', dir: 1 }}
+            <DataTable rows={rows} onRow={showClients ? (c) => router.push(`/clients/${c.id}`) : undefined} search={(c) => `${c.name} ${c.taxId ?? ''} ${c.city ?? ''} ${c.sector ?? ''} ${c.country ?? ''}`} initialSort={{ key: 'name', dir: 1 }}
               toolbar={<Segmented<'ALL' | ClientType> size="sm" label={t('type')} value={type} onChange={setType}
                 options={[{ value: 'ALL', label: tc('all'), count: data.length }, ...CLIENT_TYPES.map((x) => ({ value: x, label: tt(x), count: n(x) }))]} />}
               cols={[
@@ -52,7 +55,7 @@ export default function Clients() {
           </Item>
         </Stagger>
       )}
-      <ClientDrawer open={creating} onClose={() => setCreating(false)} onDone={(id) => { mutate(); router.push(`/clients/${id}`); }} />
+      <ClientDrawer open={creating} onClose={() => setCreating(false)} onDone={(id) => { mutate(); if (showClients) router.push(`/clients/${id}`); }} />
     </>
   );
 }

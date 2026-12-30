@@ -1,13 +1,14 @@
 'use client';
 
 import { useMemo, useState } from 'react';
-import Link from 'next/link';
+import { ModuleLink } from '@/components/module-link';
 import useSWR from 'swr';
 import { useTranslations } from 'next-intl';
 import { Banknote, CheckCheck, Landmark, Plus, Scale } from 'lucide-react';
 import { canWrite, effective } from '@lupa/core';
 import { useFmt, usePrefs } from '@/lib/providers';
 import type { PaymentRow, PaymentStatus } from '@/lib/types';
+import { useModuleVisibility } from '@/lib/modules';
 import { useMe } from '@/components/shell';
 import { PaymentDrawer } from '@/components/forms';
 import { PaymentActions } from '@/components/payment-actions';
@@ -25,8 +26,8 @@ export default function Payments() {
   const fmt = useFmt();
   const { currency, cutoff } = usePrefs();
   const me = useMe();
-  const role = me?.user.role;
-  const can = (a: Parameters<typeof canWrite>[1]) => !!role && canWrite(role, a);
+  const { isVisible } = useModuleVisibility();
+  const can = (a: 'payments' | 'billing' | 'receivables') => !!me && isVisible(a) && canWrite(me.user, a);
   const { data, error, mutate } = useSWR<PaymentRow[]>('/payments?direction=IN');
   const [status, setStatus] = useState<'ALL' | PaymentStatus>('ALL');
   const [adding, setAdding] = useState(false);
@@ -57,10 +58,10 @@ export default function Payments() {
               <Tabs<'ALL' | PaymentStatus> value={status} onChange={setStatus} tabs={TABS.map((s) => ({ value: s, label: s === 'ALL' ? tc('all') : ts(s), count: (s === 'ALL' ? mine.length : mine.filter((p) => p.status === s).length) || undefined }))} />
             </div>
             <DataTable rows={rows} empty={tc('empty')} search={(p) => `${p.reference} ${p.projectName} ${p.clientName} ${p.billNumber ?? ''} ${p.instalmentName ?? ''}`} initialSort={{ key: 'date', dir: -1 }}
-              onRow={(p) => p.billId && setBill(p.billId)}
+              onRow={isVisible('billing') ? (row) => row.billId && setBill(row.billId) : undefined}
               cols={[
                 { key: 'date', label: tc('date'), sort: (p) => p.date, render: (p) => <span className="num">{fmt.date(p.date)}</span> },
-                { key: 'proj', label: tc('project'), sort: (p) => p.projectName ?? '', render: (p) => <div><Link className="link-teal" href={`/projects/${p.projectId}?tab=finance`} onClick={(e) => e.stopPropagation()}>{p.projectName}</Link><div style={{ fontSize: 12.5, color: 'var(--muted)' }}><CompanyTag id={p.companyId} />{p.billNumber ?? p.instalmentName ?? '—'}</div></div> },
+                { key: 'proj', label: tc('project'), sort: (p) => p.projectName ?? '', render: (p) => <div><ModuleLink className="link-teal" href={`/projects/${p.projectId}?tab=finance`} onClick={(e) => e.stopPropagation()}>{p.projectName}</ModuleLink><div style={{ fontSize: 12.5, color: 'var(--muted)' }}><CompanyTag id={p.companyId} />{p.billNumber ?? p.instalmentName ?? '—'}</div></div> },
                 { key: 'ref', label: t('reference'), render: (p) => <div><span className="num">{p.reference}</span>{p.method && <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{tm.has(p.method as 'Cheque') ? tm(p.method as 'Cheque') : p.method}</div>}</div> },
                 { key: 'amt', label: t('amountReceived'), align: 'r', sort: (p) => Number(p.amount), render: (p) => <span className="num" style={{ fontWeight: 600, ...struck(p) }}>{fmt.money(p.amount, p.currency ?? currency)}</span> },
                 { key: 'rf', label: t('retefuente'), align: 'r', hideSm: true, render: (p) => <span className="num" style={{ color: 'var(--muted)' }}>{m(p.retefuente, p)}</span> },

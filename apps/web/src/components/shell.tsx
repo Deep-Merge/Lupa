@@ -3,32 +3,27 @@
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import useSWR from 'swr';
+import useSWR, { useSWRConfig } from 'swr';
 import { AnimatePresence, motion } from 'motion/react';
 import { useTranslations } from 'next-intl';
 import {
   ArrowRight, Banknote, BarChart3, Bell, Building2, ChevronDown, ChevronRight, ClipboardCheck, Coins, FileSignature, FileText, FolderKanban, History,
-  KeyRound, Landmark, LayoutDashboard, LifeBuoy, ListChecks, LogOut, Menu, ReceiptText, Search, Settings, TrendingUp, UserCircle, Users, Wallet, X,
+  KeyRound, Landmark, LayoutDashboard, LayoutGrid, LifeBuoy, ListChecks, LogOut, Menu, ReceiptText, Search, Settings, TrendingUp, UserCircle, Users, Wallet, X,
 } from 'lucide-react';
-import { canView, type Area } from '@lupa/core';
+import { canView, canWrite, type Area } from '@lupa/core';
 import { api, qs } from '@/lib/api';
+import { moduleVisibility, ModuleVisibilityContext, useModuleVisibility, type NavKey } from '@/lib/modules';
 import { usePrefs } from '@/lib/providers';
-import type { Me, ProjectRow } from '@/lib/types';
+import type { GroupSettings, Me, ProjectRow } from '@/lib/types';
 import { Segmented, ease } from './ui';
 import { DateInput } from './date-input';
 import { ThemeToggle } from './theme';
 import { Brand } from './brand';
 import { CompanySwitcher } from './company';
 
-type NavKey =
-  | 'dashboard' | 'notifications' | 'clients' | 'opportunities' | 'quotes' | 'contracts' | 'projects' | 'tasks' | 'support' | 'licences'
-  | 'billing' | 'orders' | 'payments' | 'receivables' | 'costs' | 'treasury' | 'reports' | 'audit' | 'users' | 'settings';
-interface NavItem { href: string; key: NavKey; icon: typeof LayoutDashboard; area?: Area }
+interface NavItem { href: string; key: NavKey; icon: typeof LayoutDashboard; area: Area }
 
-/**
- * The five groups of Lupa 4.0. Items without an `area` belong to a later milestone and stay
- * hidden until their module ships (see _docs/implementation-plan-lupa-4.0.md).
- */
+/** The sidebar and the visibility editor share the same ordered catalogue. */
 export const NAV: { group: 'general' | 'commercial' | 'operations' | 'finance' | 'admin'; items: NavItem[] }[] = [
   { group: 'general', items: [
     { href: '/', key: 'dashboard', icon: LayoutDashboard, area: 'dashboard' },
@@ -55,34 +50,44 @@ export const NAV: { group: 'general' | 'commercial' | 'operations' | 'finance' |
     { href: '/treasury', key: 'treasury', icon: Landmark, area: 'treasury' },
   ] },
   { group: 'admin', items: [
+    { href: '/modules', key: 'modules', icon: LayoutGrid, area: 'settings' },
     { href: '/reports', key: 'reports', icon: BarChart3, area: 'reports' },
     { href: '/audit', key: 'audit', icon: History, area: 'audit' },
     { href: '/users', key: 'users', icon: Users, area: 'users' },
     { href: '/settings', key: 'settings', icon: Settings, area: 'settings' },
   ] },
 ];
-const visible = (role: Me['user']['role'], i: NavItem) => !!i.area && canView(role, i.area);
+export const canManageModules = (me: Me) => canWrite(me.user, 'settings') && me.user.companyId === null;
+export const fixedModule = (key: NavKey) => key === 'dashboard' || key === 'modules';
+
+function visibleNav(me: Me, hidden: string[] | undefined) {
+  return NAV.map(({ group, items }) => ({
+    group,
+    items: items.filter((i) => i.key === 'modules'
+      ? canManageModules(me)
+      : canView(me.user, i.area) && (fixedModule(i.key) || (hidden && !hidden.includes(i.key)))),
+  })).filter((g) => g.items.length);
+}
 const isOn = (path: string, href: string) => (href === '/' ? path === '/' : path === href || path.startsWith(href + '/'));
 
 const initials = (n: string) => n.split(/\s+/).slice(0, 2).map((x) => x[0]).join('').toUpperCase();
 
-function Sidebar({ me, onNavigate }: { me: Me; onNavigate?(): void }) {
+function Sidebar({ me, nav, onNavigate }: { me: Me; nav: typeof NAV; onNavigate?(): void }) {
   const t = useTranslations('nav');
   const tr = useTranslations('roles');
   const path = usePathname();
   const { cutoff } = usePrefs();
   // Unread alerts at the cut-off: refreshed every minute and after any read-state change.
-  const { data: count } = useSWR<{ unread: number }>(canView(me.user.role, 'notifications') ? `/notifications/count${qs({ cutoff })}` : null, { refreshInterval: 60_000 });
+  const alerts = nav.some((g) => g.items.some((i) => i.key === 'notifications'));
+  const { data: count } = useSWR<{ unread: number }>(alerts ? `/notifications/count${qs({ cutoff })}` : null, { refreshInterval: 60_000 });
   return (
     <nav aria-label={t('menu')} className="side">
       <Link href="/" onClick={onNavigate} className="side-brand plain" aria-label="Lupa"><Brand size={27} /></Link>
       <div className="side-nav thin">
-        {NAV.map((g) => {
-          const items = g.items.filter((i) => visible(me.user.role, i));
-          if (!items.length) return null;
+        {nav.map(({ group, items }) => {
           return (
-            <div key={g.group}>
-              <div className="side-group">{t(g.group)}</div>
+            <div key={group}>
+              <div className="side-group">{t(group)}</div>
               <div style={{ display: 'grid', gap: 1 }}>
                 {items.map((i) => {
                   const on = isOn(path, i.href);
@@ -122,32 +127,33 @@ type Pick = { key: string; title: string; sub: string | null; badge: string; hre
 const RECENT = 'lupa-recent-search';
 const readRecent = (): Hit[] => { try { return JSON.parse(localStorage.getItem(RECENT) ?? '[]'); } catch { return []; } };
 
-function SearchPalette({ open, onClose }: { open: boolean; onClose(): void }) {
+function SearchPalette({ nav, open, onClose }: { nav: typeof NAV; open: boolean; onClose(): void }) {
   const t = useTranslations('common');
   const tn = useTranslations('nav');
   const te = useTranslations('enums.searchType');
   const router = useRouter();
-  const me = useMe();
+  const { isVisible, canNavigate } = useModuleVisibility();
+  const visibleHit = (h: Hit) => canNavigate(hrefOf(h)) && (h.type !== 'payment' || isVisible('payments'));
   const [q, setQ] = useState('');
   const [sel, setSel] = useState(0);
   const [recent, setRecent] = useState<Hit[]>([]);
   const input = useRef<HTMLInputElement>(null);
   const typing = q.trim().length >= 2;
   const { data = [] } = useSWR<Hit[]>(open && typing ? `/search${qs({ q })}` : null, { keepPreviousData: true });
-  const { data: projects } = useSWR<ProjectRow[]>(open && me && canView(me.user.role, 'projects') ? '/projects' : null);
+  const { data: projects } = useSWR<ProjectRow[]>(open && isVisible('projects') ? '/projects' : null);
   const [wasOpen, setWasOpen] = useState(open);
   if (open !== wasOpen) { setWasOpen(open); if (open) { setQ(''); setSel(0); setRecent(readRecent()); } }
   useEffect(() => { if (!open) return; const id = setTimeout(() => input.current?.focus(), 50); return () => clearTimeout(id); }, [open]);
 
   // Before typing: recent results, projects that need attention, and quick links.
   const groups: { title: string; items: Pick[] }[] = typing
-    ? [{ title: '', items: data.map((h) => ({ key: h.type + h.id, title: h.title, sub: h.sub, badge: te(h.type), href: hrefOf(h), hit: h })) }]
+    ? [{ title: '', items: data.filter(visibleHit).map((h) => ({ key: h.type + h.id, title: h.title, sub: h.sub, badge: te(h.type), href: hrefOf(h), hit: h })) }]
     : [
-      { title: t('recent'), items: recent.slice(0, 4).map((h) => ({ key: 'r' + h.type + h.id, title: h.title, sub: h.sub, badge: te(h.type), href: hrefOf(h), hit: h })) },
-      { title: t('suggested'), items: (projects ?? []).filter((p) => p.status === 'ACTIVE')
+      { title: t('recent'), items: recent.filter(visibleHit).slice(0, 4).map((h) => ({ key: 'r' + h.type + h.id, title: h.title, sub: h.sub, badge: te(h.type), href: hrefOf(h), hit: h })) },
+      { title: t('suggested'), items: (projects ?? []).filter((p) => isVisible('projects') && p.status === 'ACTIVE')
           .sort((a, b) => ({ HIGH: 0, MEDIUM: 1, LOW: 2 }[a.risk] - { HIGH: 0, MEDIUM: 1, LOW: 2 }[b.risk]) || Number(b.overdue ?? 0) - Number(a.overdue ?? 0))
           .slice(0, 4).map((p) => { const h: Hit = { type: 'project', id: p.id, title: p.name, sub: `${p.code} · ${p.clientName ?? ''}` }; return { key: 's' + p.id, title: p.name, sub: h.sub, badge: te('project'), href: hrefOf(h), hit: h }; }) },
-      { title: t('jumpTo'), items: NAV.flatMap((g) => g.items).filter((i) => me && visible(me.user.role, i) && ['billing', 'receivables', 'payments', 'contracts'].includes(i.key))
+      { title: t('jumpTo'), items: nav.flatMap((g) => g.items).filter((i) => ['billing', 'receivables', 'payments', 'contracts'].includes(i.key))
           .map((i) => ({ key: 'n' + i.href, title: tn(i.key), sub: null, badge: '', href: i.href, icon: i.icon })) },
     ].filter((g) => g.items.length > 0);
   const flat = groups.flatMap((g) => g.items);
@@ -169,18 +175,19 @@ function SearchPalette({ open, onClose }: { open: boolean; onClose(): void }) {
             className="modal" style={{ width: 'min(620px, 100%)' }}>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '0 18px', borderBottom: '1px solid var(--line)' }}>
               <Search size={18} color="var(--muted)" />
-              <input ref={input} value={q} onChange={(e) => { setQ(e.target.value); setSel(0); }} placeholder={t('searchHint')} aria-label={t('search')}
+              <input ref={input} value={q} onChange={(e) => { setQ(e.target.value); setSel(0); }} placeholder={t('search')} aria-label={t('searchHint')}
                 onKeyDown={(e) => {
                   if (e.key === 'Escape') onClose();
                   if (e.key === 'ArrowDown') { e.preventDefault(); setSel((s) => Math.min(s + 1, flat.length - 1)); }
                   if (e.key === 'ArrowUp') { e.preventDefault(); setSel((s) => Math.max(s - 1, 0)); }
                   if (e.key === 'Enter' && flat[sel]) go(flat[sel]);
                 }}
-                style={{ flex: 1, height: 60, border: 0, outline: 'none', background: 'transparent', color: 'var(--ink)', font: 'inherit', fontSize: 16 }} />
+                style={{ flex: 1, minWidth: 0, height: 60, border: 0, outline: 'none', background: 'transparent', color: 'var(--ink)', font: 'inherit', fontSize: 16 }} />
               <kbd style={{ fontSize: 11, color: 'var(--muted)', border: '1px solid var(--line-2)', borderRadius: 6, padding: '2px 6px' }}>Esc</kbd>
             </div>
             <div className="thin" style={{ maxHeight: 420, overflowY: 'auto', padding: 8 }}>
-              {typing && data.length === 0 && <p style={{ padding: 18, margin: 0, color: 'var(--muted)', textAlign: 'center' }}>{t('noResults')}</p>}
+              {!q && <p className="hint" style={{ padding: '4px 12px 8px' }}>{t('searchHint')}</p>}
+              {typing && flat.length === 0 && <p style={{ padding: 18, margin: 0, color: 'var(--muted)', textAlign: 'center' }}>{t('noResults')}</p>}
               {groups.map((g) => (
                 <div key={g.title || 'results'}>
                   {g.title && <div className="pal-group">{g.title}</div>}
@@ -279,7 +286,21 @@ function TopBar({ me, onMenu, onSearch }: { me: Me; onMenu(): void; onSearch(): 
 /* ───────── Frame ───────── */
 
 export function AppShell({ children }: { children: ReactNode }) {
-  const { data: me, error } = useSWR<Me>('/auth/me');
+  const { data: me, error } = useSWR<Me>('/auth/me', { refreshInterval: 30_000 });
+  const te = useTranslations('errors');
+  const tn = useTranslations('nav');
+  const { mutate } = useSWRConfig();
+  const accessKey = me && JSON.stringify([me.user.id, me.user.companyId, me.user.role, me.user.access]);
+  const previousAccess = useRef(accessKey);
+  useEffect(() => {
+    if (!accessKey) return;
+    // Invalidate cached detail records as well as menus when an active session changes permissions.
+    if (previousAccess.current && previousAccess.current !== accessKey) {
+      void mutate((key) => typeof key === 'string' && !key.startsWith('/auth/') && key !== '/settings', undefined, { revalidate: true });
+    }
+    previousAccess.current = accessKey;
+  }, [accessKey, mutate]);
+  const { data: settings, error: settingsError } = useSWR<GroupSettings>('/settings', { refreshInterval: 60_000 });
   const p = usePrefs();
   const path = usePathname();
   const [drawer, setDrawer] = useState(false);
@@ -297,7 +318,7 @@ export function AppShell({ children }: { children: ReactNode }) {
     return () => removeEventListener('keydown', k);
   }, []);
 
-  if (!me) {
+  if (!me || (!settings && !settingsError)) {
     return (
       <div style={{ minHeight: '100vh', display: 'grid', placeItems: 'center', background: 'var(--bg)' }}>
         <motion.div initial={{ opacity: 0, scale: 0.96 }} animate={{ opacity: 1, scale: 1 }} transition={{ duration: 0.6, ease }}>
@@ -307,29 +328,39 @@ export function AppShell({ children }: { children: ReactNode }) {
     );
   }
 
+  const nav = visibleNav(me, settings?.hiddenModules);
+  const route = NAV.flatMap((group) => group.items).find((item) => isOn(path, item.href));
+  const allowed = !route || (route.key === 'modules' ? canManageModules(me) : canView(me.user, route.area));
   return (
+    <ModuleVisibilityContext.Provider value={moduleVisibility(nav.flatMap((g) => g.items))}>
     <div className="shell">
-      <aside className="shell-side"><Sidebar me={me} /></aside>
+      <aside className="shell-side"><Sidebar me={me} nav={nav} /></aside>
       <AnimatePresence>
         {drawer && (
           <div style={{ position: 'fixed', inset: 0, zIndex: 50 }} className="lg-hide">
             <motion.div onClick={() => setDrawer(false)} initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }} className="modal-scrim" />
             <motion.div initial={{ x: -300 }} animate={{ x: 0 }} exit={{ x: -300 }} transition={{ type: 'spring', stiffness: 360, damping: 36 }} style={{ position: 'absolute', top: 0, bottom: 0, left: 0, width: 264 }}>
               <button onClick={() => setDrawer(false)} className="btn btn-quiet btn-icon" aria-label="Close" style={{ position: 'absolute', right: 8, top: 12, zIndex: 2, color: 'var(--side-ink)' }}><X /></button>
-              <Sidebar me={me} onNavigate={() => setDrawer(false)} />
+              <Sidebar me={me} nav={nav} onNavigate={() => setDrawer(false)} />
             </motion.div>
           </div>
         )}
       </AnimatePresence>
       <div className="shell-main">
         <TopBar me={me} onMenu={() => setDrawer(true)} onSearch={() => setSearch(true)} />
-        <motion.main key={path} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22, ease }}
+        <motion.main key={path + accessKey} initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.22, ease }}
           style={{ padding: 'clamp(18px, 2.6vw, 32px) clamp(16px, 2.6vw, 34px) 64px', maxWidth: 1480, margin: '0 auto', width: '100%' }}>
-          {children}
+          {allowed ? children : (
+            <div role="alert" className="card card-pad">
+              <p>{te('forbidden')}</p>
+              <Link className="link-teal" href="/">{tn('dashboard')}</Link>
+            </div>
+          )}
         </motion.main>
       </div>
-      <SearchPalette open={search} onClose={() => setSearch(false)} />
+      <SearchPalette nav={nav} open={search} onClose={() => setSearch(false)} />
     </div>
+    </ModuleVisibilityContext.Provider>
   );
 }
 

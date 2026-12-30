@@ -31,7 +31,7 @@ export default function Orders() {
   const { currency } = usePrefs();
   const role = me?.user.role;
   const approver = !!role && canApprove(role);
-  const can = !!role && canWrite(role, 'orders');
+  const can = !!me && canWrite(me.user, 'orders');
   const [type, setType] = useState<OrderType>((sp.get('type') as OrderType | null) ?? 'EXPENSE');
   const [filter, setFilter] = useState<Filter>('all');
   const [open, setOpen] = useState<string | null>(sp.get('open'));

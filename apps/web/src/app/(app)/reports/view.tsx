@@ -5,6 +5,7 @@ import useSWR from 'swr';
 import { useTranslations } from 'next-intl';
 import { CalendarDays, Download } from 'lucide-react';
 import { qs, withCompany } from '@/lib/api';
+import { useModuleVisibility } from '@/lib/modules';
 import { useFmt, usePrefs } from '@/lib/providers';
 import type { ReportData, ReportTab } from '@/lib/types';
 import { CompanyTag } from '@/components/company';
@@ -25,6 +26,7 @@ export default function Reports() {
   const fmt = useFmt();
   const p = usePrefs();
   const router = useRouter();
+  const { isVisible } = useModuleVisibility();
   const sp = useSearchParams();
   const tab: ReportTab = TABS.includes(sp.get('tab') as ReportTab) ? (sp.get('tab') as ReportTab) : 'finance';
   const setTab = (v: ReportTab) => router.replace(v === 'finance' ? '/reports' : `/reports?tab=${v}`, { scroll: false });
@@ -35,11 +37,12 @@ export default function Reports() {
   const project = (x: Row) => (
     <div><div style={{ fontWeight: 550 }}>{x.companyId && <CompanyTag id={String(x.companyId)} />}{x.name}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}><span className="num">{x.code}</span> · {x.clientName}</div></div>
   );
-  const open = (x: Row) => {
-    if (tab === 'commercial') router.push('/opportunities');
-    else if (tab === 'orders') router.push(`/orders?open=${x.id}`);
+  const destination = tab === 'commercial' ? 'opportunities' : tab === 'orders' ? 'orders' : 'projects';
+  const open = isVisible(destination) ? (x: Row) => {
+    if (destination === 'opportunities') router.push('/opportunities');
+    else if (destination === 'orders') router.push(`/orders?open=${x.id}`);
     else router.push(`/projects/${x.id}${tab === 'operations' ? '?tab=activities' : tab === 'receivables' ? '?tab=finance' : ''}`);
-  };
+  } : undefined;
 
   const COLS: Record<ReportTab, Col[]> = {
     finance: [

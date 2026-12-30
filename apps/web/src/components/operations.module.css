@@ -1,0 +1,90 @@
+.member, .indicatorRow {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  border-bottom: 1px solid var(--line);
+}
+.member { padding: 10px 0; }
+.memberName { flex: 1; min-width: 0; }
+.dedication { width: 120px; display: grid; gap: 4px; }
+.indicatorRow { padding: 9px 0; }
+.indicatorTitle {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.riskPlan {
+  max-width: 420px;
+  font-size: 12.5px;
+  color: var(--muted);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.mobileProgress { display: none; }
+
+@media (max-width: 820px) {
+  .contractFilter:global(.ver-chip) {
+    max-width: 100%;
+    height: auto;
+    min-height: 34px;
+    padding-block: 7px;
+    text-align: left;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .contractFilter svg { flex: none; }
+  .projectCode:global(.badge) {
+    height: auto;
+    min-height: 22px;
+    padding-block: 4px;
+    max-width: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+  }
+  .member, .indicatorRow {
+    flex-wrap: wrap;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+  .memberName { flex-basis: calc(100% - 44px); }
+  .dedication { margin-right: auto; }
+  .indicatorTitle, .riskPlan {
+    flex-basis: 100%;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    overflow: visible;
+  }
+  .indicatorRow > span:last-child { margin-left: auto; }
+  .schedule:global(.gantt) { grid-template-columns: 53% minmax(0, 1fr); }
+  .schedule :global(.gantt-name) { padding-inline: 9px; }
+  .schedule :global(.gantt-name) small { display: none; }
+  /* The fixed activity column sets the height of each matching timeline bar. */
+  @supports (grid-template-rows: subgrid) {
+    .schedule:global(.gantt) { grid-template-rows: 34px repeat(var(--activities), auto); }
+    .schedule :global(.gantt-names),
+    .schedule :global(.gantt-scroll),
+    .schedule :global(.gantt-scroll) > div,
+    .schedule .timeline {
+      display: grid;
+      grid-template-rows: subgrid;
+      grid-row: 1 / -1;
+    }
+    .schedule .timeline { grid-row: 2 / -1; }
+    .schedule :global(.gantt-row),
+    .schedule :global(.gantt-name) { height: auto; }
+    .schedule :global(.gantt-name) {
+      display: grid;
+      gap: 5px;
+      padding-block: 10px;
+      line-height: 1.4;
+      overflow-wrap: anywhere;
+    }
+    .schedule :global(.gantt-name) span { overflow: visible; white-space: normal; }
+    .schedule :global(.gantt-name) small, .schedule .mobileProgress { display: inline; }
+    .schedule :global(.gantt-bar) { top: calc(50% - 9px); }
+    .schedule :global(.gantt-bar) > span { display: none; }
+  }
+}

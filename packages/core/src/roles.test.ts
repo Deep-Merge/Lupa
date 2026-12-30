@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import {
-  AREAS, ROLES, ROLE_PROFILES, canCreateProjects, checkTaxId, formatNit, nitCheckDigit, canView, canWrite, companyForCreate, inCompany, projectReach, resolveScope, seesMoney,
+  AREAS, ROLES, ROLE_PROFILES, allowedAccess, canCreateProjects, defaultAccess, effectiveAccess, checkTaxId, formatNit, nitCheckDigit, canView, canWrite, companyForCreate, inCompany, projectReach, resolveScope, seesMoney,
   sharedEditable, sharedVisible,
 } from './index.js';
 
@@ -45,6 +45,35 @@ describe('roles', () => {
   });
   it('role profiles never list notifications as a permission', () => {
     for (const p of ROLE_PROFILES) expect(p.write).not.toContain('notifications');
+  });
+  it('all built-in permissions survive a round trip through the editor', () => {
+    for (const role of ROLES) {
+      const access = defaultAccess(role);
+      expect(effectiveAccess(role, access)).toEqual(access);
+      for (const area of AREAS) {
+        expect(allowedAccess(role, area)).toContain(access[area]);
+        expect(canWrite({ role, access }, area)).toBe(canWrite(role, area));
+        expect(canView({ role, access }, area)).toBe(canView(role, area));
+      }
+    }
+  });
+  it('resolves grants, read-only downgrades and revocations without modifying defaults', () => {
+    const role = 'SALES';
+    const access = effectiveAccess(role, { ...defaultAccess(role), clients: 'view', quotes: 'none', projects: 'write' });
+    expect(canView({ role, access }, 'clients')).toBe(true);
+    expect(canWrite({ role, access }, 'clients')).toBe(false);
+    expect(canView({ role, access }, 'quotes')).toBe(false);
+    expect(canCreateProjects({ role, access })).toBe(true);
+    expect(canCreateProjects(role)).toBe(false);
+    expect(canView(role, 'quotes')).toBe(true);
+  });
+  it('keeps the director in control and protects restricted roles even with invalid stored data', () => {
+    expect(allowedAccess('DIRECTOR', 'users')).toEqual(['write']);
+    expect(allowedAccess('DIRECTOR', 'settings')).toEqual(['write']);
+    for (const role of ROLES) expect(allowedAccess(role, 'dashboard')).not.toContain('none');
+    expect(effectiveAccess('COLLABORATOR', defaultAccess('DIRECTOR')).payments).toBe('none');
+    expect(effectiveAccess('AUDITOR', defaultAccess('DIRECTOR')).contracts).not.toBe('write');
+    expect(effectiveAccess('PROJECT_LEAD', defaultAccess('DIRECTOR')).users).toBe('none');
   });
 });
 

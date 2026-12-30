@@ -1,6 +1,6 @@
 'use client';
 
-import Link from 'next/link';
+import { ModuleLink } from '@/components/module-link';
 import { useSWRConfig } from 'swr';
 import { useTranslations } from 'next-intl';
 import {
@@ -44,20 +44,20 @@ export function AlertRow({ a, currency, toggle }: { a: Alert; currency: Currency
     try { await api('/notifications/read', { body: { keys: [a.key], read: !a.read } }); refresh(); } catch (e) { toast(errText(e), 'error'); }
   };
   return (
-    <div className={`alert-row${a.read ? ' read' : ''}`} style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
-      <Link href={a.href} className="plain" style={{ display: 'flex', alignItems: 'center', gap: 12, flex: 1, minWidth: 0 }}
+    <div className={`alert-row${a.read ? ' read' : ''}`}>
+      <ModuleLink block href={a.href} className="plain alert-link" staticClassName="alert-link"
         onClick={() => { if (!a.read) api('/notifications/read', { body: { keys: [a.key] } }).then(refresh).catch(() => undefined); }}>
         <span className={`alert-ico ${a.severity}`}><Icon size={16} strokeWidth={1.8} /></span>
         <span style={{ flex: 1, minWidth: 0 }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 13.5, fontWeight: a.read ? 500 : 650 }}>
             {!a.read && <i className="unread-dot" aria-label={t('unread')} />}{title(a)}
           </span>
-          <span style={{ display: 'block', fontSize: 13, color: 'var(--muted)', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
+          <span className="alert-context">
             <CompanyTag id={a.companyId} />{a.projectName} · {a.label}{a.date ? ` · ${fmt.date(a.date)}` : ''}
           </span>
         </span>
         {a.amount && <span className="num" style={{ fontSize: 13.5, fontWeight: 600, color: hot ? 'var(--berry)' : 'var(--ink)', whiteSpace: 'nowrap' }}>{fmt.compact(a.amount, a.currency ?? currency)}</span>}
-      </Link>
+      </ModuleLink>
       {toggle && (
         <button className="btn btn-quiet btn-icon btn-sm" onClick={flip} title={a.read ? t('markUnread') : t('markRead')} aria-label={a.read ? t('markUnread') : t('markRead')}>
           {a.read ? <Circle size={14} /> : <CheckCheck size={15} />}

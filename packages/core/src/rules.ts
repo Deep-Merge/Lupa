@@ -9,6 +9,7 @@ export type RuleError =
   | 'amountPositive'
   | 'withholdingNegative'
   | 'dueBeforeIssue'
+  | 'instalmentDatesRequired'
   | 'endBeforeStart'
   | 'contractMismatch'
   | 'contractExceeded'
@@ -66,7 +67,9 @@ export function checkInstalment(
   payments: readonly Payment[],
 ): RuleError | null {
   if (D(next.amount).lte(0)) return 'amountPositive';
-  if (next.dueDate < next.issueDate) return 'dueBeforeIssue';
+  if (next.issueDate == null || next.dueDate == null) {
+    if (next.status === 'ISSUED' || next.issueDate != null || next.dueDate != null) return 'instalmentDatesRequired';
+  } else if (next.dueDate < next.issueDate) return 'dueBeforeIssue';
   if (existing) {
     const applied = credits(existing, payments, '9999-12-31');
     if (applied.gt(0) && next.status === 'CANCELLED') return 'cancelWithPayments';

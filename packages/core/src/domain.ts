@@ -24,8 +24,9 @@ export interface Instalment {
   id: string;
   projectId: string;
   amount: Amount;
-  issueDate: Day;
-  dueDate: Day;
+  // A planned amount may precede the agreement on the dates of its invoice.
+  issueDate: Day | null;
+  dueDate: Day | null;
   status: InstalmentStatus;
 }
 
@@ -87,7 +88,9 @@ export function balance(i: Instalment, payments: readonly Payment[], cutoff: Day
   return Decimal.max(0, D(i.amount).minus(credits(i, payments, cutoff)));
 }
 
-export const isIssued = (i: Instalment, cutoff: Day) => i.status === 'ISSUED' && i.issueDate <= cutoff;
+export function isIssued<T extends Instalment>(i: T, cutoff: Day): i is T & { status: 'ISSUED'; issueDate: Day; dueDate: Day } {
+  return i.status === 'ISSUED' && i.issueDate !== null && i.dueDate !== null && i.issueDate <= cutoff;
+}
 
 export function instalmentState(i: Instalment, payments: readonly Payment[], cutoff: Day): InstalmentState {
   if (i.status === 'CANCELLED') return 'CANCELLED';

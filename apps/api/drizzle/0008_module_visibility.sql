@@ -1,0 +1,1 @@
+ALTER TABLE "settings" ADD COLUMN "hidden_modules" text[] DEFAULT '{"quotes"}' NOT NULL;

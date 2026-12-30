@@ -36,7 +36,7 @@ export default function Licences() {
   const me = useMe();
   const sp = useSearchParams();
   const { cutoff } = usePrefs();
-  const can = !!me && canWrite(me.user.role, 'licences');
+  const can = !!me && canWrite(me.user, 'licences');
   const money = !!me && seesMoney(me.user.role);
   const { data, error, mutate } = useSWR<LicenceRow[]>(`/licences${qs({ cutoff })}`);
   const [tab, setTab] = useState<Tab>('ALL');
@@ -130,7 +130,7 @@ function LicenceForm({ value, can, money, onClose, onDone }: { value: LicenceRow
         const ok = await f.submit(() => api(edit ? `/licences/${edit.id}` : '/licences', { method: edit ? 'PATCH' : 'POST', body: edit ? body : { ...body, projectId: v.projectId } }), edit ? tc('saved') : tc('created'));
         if (ok) { onDone(); onClose(); }
       }}>
-        <fieldset disabled={ro} style={{ display: 'grid', gap: 16, border: 0, padding: 0, margin: 0 }}>
+        <fieldset disabled={ro} style={{ display: 'grid', gap: 16, border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           {!edit && <ProjectPicker value={v.projectId} onChange={(id) => { f.set('projectId', id); f.set('ownerId', ''); }} error={f.errors.projectId} />}
           <Grid>
             <Field label={t('product')} error={f.errors.product}><input className="input" required minLength={2} value={v.product} onChange={(e) => f.set('product', e.target.value)} /></Field>

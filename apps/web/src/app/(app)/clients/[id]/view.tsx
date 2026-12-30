@@ -2,13 +2,15 @@
 
 import { use, useState } from 'react';
 import Link from 'next/link';
+import mobile from '../../commercial.module.css';
 import useSWR from 'swr';
 import { AnimatePresence, motion } from 'motion/react';
 import { useTranslations } from 'next-intl';
 import { ArrowLeft, Coins, Eye, FileText, FileSignature, FolderKanban, Mail, Pencil, Phone, Plus, Star, Trash2, TrendingUp } from 'lucide-react';
-import { canView, canWrite, type Currency, type InstalmentState } from '@lupa/core';
+import { canWrite, type Currency, type InstalmentState } from '@lupa/core';
 import { api } from '@/lib/api';
 import { useForm } from '@/lib/form';
+import { useModuleVisibility } from '@/lib/modules';
 import { useErrorText, useFmt, useToast } from '@/lib/providers';
 import type { ProjectStatus } from '@/lib/types';
 import { useMe } from '@/components/shell';
@@ -46,7 +48,8 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
   const toast = useToast();
   const errText = useErrorText();
   const me = useMe();
-  const can = !!me && canWrite(me.user.role, 'clients');
+  const { isVisible } = useModuleVisibility();
+  const can = !!me && canWrite(me.user, 'clients');
   const tt = useTranslations('enums.clientType');
   const { data: c, error, mutate } = useSWR<Detail>(`/clients/${id}`);
   const { data: sum } = useSWR<Summary>(`/clients/${id}/summary`);
@@ -54,9 +57,13 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
   const [portal, setPortal] = useState(false);
   const [contact, setContact] = useState<Contact | 'new' | null>(null);
 
-  const back = <Link href="/clients" className="link-quiet" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13.5, marginBottom: 10 }}><ArrowLeft size={14} />{t('title')}</Link>;
+  const back = isVisible('clients') && <Link href="/clients" className="link-quiet" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, fontSize: 13.5, marginBottom: 10 }}><ArrowLeft size={14} />{t('title')}</Link>;
   if (error) return <>{back}<ErrorState onRetry={() => mutate()} /></>;
   if (!c) return <>{back}<LoadingCards n={3} /></>;
+
+  const portfolio = (['contracts', 'projects'] as const).filter((key) => isVisible(key));
+  const sales = (['opportunities', 'quotes'] as const).filter((key) => isVisible(key));
+  const counts = (keys: (keyof Summary['counts'])[]) => sum ? keys.map((key) => sum.counts[key]).join(' · ') : '…';
 
   return (
     <>
@@ -72,13 +79,13 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
           </div>
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
             <button className="btn btn-ghost" onClick={() => setPortal(true)}><Eye size={15} />{t('portal')}</button>
-            {me && canWrite(me.user.role, 'opportunities') && <Link className="btn btn-ghost" href={`/opportunities?new=${c.id}`}><TrendingUp size={15} />{t('newOpportunity')}</Link>}
+            {me && isVisible('opportunities') && canWrite(me.user, 'opportunities') && <Link className="btn btn-ghost" href={`/opportunities?new=${c.id}`}><TrendingUp size={15} />{t('newOpportunity')}</Link>}
             {can && <button className="btn btn-primary" onClick={() => setEditing(true)}><Pencil size={15} />{tc('edit')}</button>}
           </div>
         </div>
       </header>
 
-      <Stagger style={{ display: 'grid', gap: 18 }}>
+      <Stagger className={mobile.detail} style={{ display: 'grid', gap: 18 }}>
         <div className="grid-kpi" aria-label={t('view360')}>
           <Item><KpiCard main label={t('receivable')} icon={Coins}
             value={!sum ? '…' : sum.receivable ? <span className="num">{fmt.compact(sum.receivable.COP, 'COP')}</span> : '—'}
@@ -86,9 +93,11 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
           <Item><KpiCard label={t('overdue')} icon={Coins}
             value={!sum ? '…' : sum.overdue ? <span className="num" style={{ color: Number(sum.overdue.COP) > 0 ? 'var(--berry)' : undefined }}>{fmt.compact(sum.overdue.COP, 'COP')}</span> : '—'}
             note={sum?.overdue && Number(sum.overdue.USD) > 0 ? <span className="num">+ {fmt.money(sum.overdue.USD, 'USD')}</span> : undefined} /></Item>
-          <Item><KpiCard label={`${tn('contracts')} · ${tn('projects')}`} icon={FileSignature} value={<span className="num">{sum ? `${sum.counts.contracts} · ${sum.counts.projects}` : '…'}</span>} /></Item>
-          <Item><KpiCard label={`${t('opportunities')} · ${t('quotes')}`} icon={FileText} value={<span className="num">{sum ? `${sum.counts.opportunities} · ${sum.counts.quotes}` : '…'}</span>}
-            note={me && canView(me.user.role, 'quotes') ? <Link className="link-quiet" href="/quotes">{tn('quotes')} →</Link> : undefined} /></Item>
+          {portfolio.length > 0 && <Item><KpiCard label={portfolio.map((key) => tn(key)).join(' · ')} icon={isVisible('contracts') ? FileSignature : FolderKanban}
+            value={<span className="num">{counts(portfolio)}</span>} /></Item>}
+          {sales.length > 0 && <Item><KpiCard label={sales.map((key) => tn(key)).join(' · ')} icon={isVisible('quotes') ? FileText : TrendingUp}
+            value={<span className="num">{counts(sales)}</span>}
+            note={isVisible('quotes') ? <Link className="link-quiet" href="/quotes">{tn('quotes')} →</Link> : undefined} /></Item>}
         </div>
         <div className="grid-2e">
           <Item>
@@ -112,12 +121,11 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
               {c.contacts.length === 0 ? <Empty text={tc('empty')} /> : (
                 <AnimatePresence initial={false}>
                   {[...c.contacts].sort((a, b) => Number(b.isPrimary) - Number(a.isPrimary)).map((x) => (
-                    <motion.div key={x.id} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}
-                      style={{ display: 'flex', gap: 12, alignItems: 'center', padding: '12px 0', borderBottom: '1px solid var(--line)' }}>
+                    <motion.div key={x.id} className={mobile.contact} layout initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
                       <span className="avatar">{x.name.split(' ').map((s) => s[0]).slice(0, 2).join('')}</span>
-                      <div style={{ flex: 1, minWidth: 0 }}>
+                      <div className={mobile.contactBody}>
                         <div style={{ fontWeight: 600, fontSize: 14, display: 'flex', alignItems: 'center', gap: 6 }}>{x.name}{x.isPrimary && <Star size={13} fill="var(--amber)" color="var(--amber)" aria-label={t('primary')} />}</div>
-                        <div style={{ fontSize: 12.5, color: 'var(--muted)', display: 'flex', gap: 12, flexWrap: 'wrap' }}>
+                        <div className={mobile.contactInfo}>
                           {x.position && <span>{x.position}</span>}
                           {x.email && <a className="link-quiet" href={`mailto:${x.email}`} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><Mail size={12} />{x.email}</a>}
                           {x.phone && <a className="link-quiet" href={`tel:${x.phone}`} style={{ display: 'inline-flex', gap: 4, alignItems: 'center' }}><Phone size={12} />{x.phone}</a>}
@@ -132,32 +140,32 @@ export default function ClientPage({ params }: { params: Promise<{ id: string }>
           </Item>
         </div>
 
-        <div className="grid-2e">
-          <Item>
+        {portfolio.length > 0 && <div className={portfolio.length === 2 ? 'grid-2e' : undefined}>
+          {isVisible('contracts') && <Item>
             <div className="card card-pad" style={{ height: '100%' }}>
               <div className="card-t" style={{ marginBottom: 8 }}>{tn('contracts')}</div>
               {c.contracts.length === 0 ? <Empty text={tc('empty')} /> : c.contracts.map((k) => (
-                <Link key={k.id} href={`/contracts?open=${k.id}`} className="plain ver-row" style={{ margin: 0, padding: '12px 0', borderBottom: '1px solid var(--line)', borderRadius: 0 }}>
+                <Link key={k.id} href={`/contracts?open=${k.id}`} className={`plain ver-row ${mobile.linked}`} style={{ margin: 0, padding: '12px 0', borderBottom: '1px solid var(--line)', borderRadius: 0 }}>
                   <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 600 }}>{k.name}</div><div className="num" style={{ fontSize: 12.5, color: 'var(--muted)' }}>{k.code} · {fmt.date(k.startDate)}</div></div>
                   <span className="num" style={{ fontWeight: 600 }}>{fmt.compact(k.amount, k.currency)}</span>
                   <Badge value={k.status === 'ACTIVE' ? 'teal' : 'plain'} label={tks(k.status as 'ACTIVE')} />
                 </Link>
               ))}
             </div>
-          </Item>
-          <Item>
+          </Item>}
+          {isVisible('projects') && <Item>
             <div className="card card-pad" style={{ height: '100%' }}>
               <div className="card-t" style={{ marginBottom: 8 }}>{tn('projects')}</div>
               {c.projects.length === 0 ? <Empty text={tc('empty')} /> : c.projects.map((p) => (
-                <Link key={p.id} href={`/projects/${p.id}`} className="plain ver-row" style={{ margin: 0, padding: '12px 0', borderBottom: '1px solid var(--line)', borderRadius: 0 }}>
+                <Link key={p.id} href={`/projects/${p.id}`} className={`plain ver-row ${mobile.linked}`} style={{ margin: 0, padding: '12px 0', borderBottom: '1px solid var(--line)', borderRadius: 0 }}>
                   <div style={{ flex: 1, minWidth: 0 }}><div style={{ fontWeight: 600 }}>{p.name}</div><div className="num" style={{ fontSize: 12.5, color: 'var(--muted)' }}>{p.code}</div></div>
                   <span className="num" style={{ fontWeight: 600 }}>{fmt.compact(p.amount, p.currency)}</span>
                   <Badge value={p.status === 'ACTIVE' ? 'teal' : p.status === 'PAUSED' ? 'amber' : 'plain'} label={tps(p.status)} />
                 </Link>
               ))}
             </div>
-          </Item>
-        </div>
+          </Item>}
+        </div>}
       </Stagger>
 
       <PortalPreview id={c.id} name={c.name} open={portal} onClose={() => setPortal(false)} />
@@ -213,14 +221,14 @@ function PortalPreview({ id, name, open, onClose }: { id: string; name: string; 
   return (
     <Drawer open={open} onClose={onClose} width={720} title={t('portalTitle')} sub={data?.company ? `${data.company.name} · ${name}` : name}>
       {!data ? <LoadingCards n={2} h={90} /> : (
-        <div style={{ display: 'grid', gap: 22 }}>
+        <div className={mobile.detail} style={{ display: 'grid', gap: 22 }}>
           <p className="hint" style={{ margin: 0 }}>{t('portalNote', { client: name })}</p>
           {data.projects.length === 0 && data.bills.length === 0 ? <Empty text={t('portalEmpty')} /> : null}
           {data.projects.length > 0 && (
             <div>
-              <div className="card-t" style={{ marginBottom: 8 }}><FolderKanban size={14} style={{ verticalAlign: -2, marginRight: 6 }} />{tn('projects')}</div>
+              <div className="card-t" style={{ marginBottom: 8 }}><FolderKanban size={14} style={{ display: 'inline-block', verticalAlign: -2, marginRight: 6 }} />{tn('projects')}</div>
               {data.projects.map((p) => (
-                <div key={p.id} style={{ display: 'grid', gridTemplateColumns: '1fr 180px auto', gap: 16, alignItems: 'center', padding: '12px 0', borderBottom: '1px solid var(--line)' }}>
+                <div key={p.id} className={mobile.portalProject}>
                   <div style={{ minWidth: 0 }}><div style={{ fontWeight: 600 }}>{p.name}</div><div className="num" style={{ fontSize: 12.5, color: 'var(--muted)' }}>{p.code} · {fmt.date(p.startDate)} – {fmt.date(p.endDate)}</div></div>
                   <div style={{ display: 'grid', gap: 5 }}><Progress value={p.progress} /><span className="num" style={{ fontSize: 12, color: 'var(--muted)' }}>{p.progress}%</span></div>
                   <Badge value={p.status === 'ACTIVE' ? 'teal' : p.status === 'PAUSED' ? 'amber' : 'plain'} label={tps(p.status)} />
@@ -232,7 +240,7 @@ function PortalPreview({ id, name, open, onClose }: { id: string; name: string; 
             <div>
               <div className="card-t" style={{ marginBottom: 8 }}>{t('portalBills')}</div>
               {data.bills.map((b) => (
-                <div key={b.id} style={{ display: 'flex', gap: 14, alignItems: 'center', padding: '11px 0', borderBottom: '1px solid var(--line)' }}>
+                <div key={b.id} className={mobile.portalBill}>
                   <span className="num" style={{ fontWeight: 600, flex: 1 }}>{b.number}<span style={{ color: 'var(--muted)', fontWeight: 400 }}> · {fmt.date(b.dueDate ?? b.issueDate)}</span></span>
                   <span className="num">{fmt.money(b.amount, b.currency ?? 'COP')}</span>
                   <span className="num" style={{ color: 'var(--muted)', minWidth: 120, textAlign: 'right' }}>{t('balance')}: {fmt.compact(b.balance, b.currency ?? 'COP')}</span>
@@ -245,7 +253,7 @@ function PortalPreview({ id, name, open, onClose }: { id: string; name: string; 
             <div>
               <div className="card-t" style={{ marginBottom: 8 }}>{t('portalDocs')}</div>
               <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
-                {data.documents.map((d) => <span key={d.id} className="perm" style={{ height: 26, fontSize: 12 }}><FileText size={12} style={{ marginRight: 5 }} />{d.name} · {tdk(d.kind as 'OTHER')}</span>)}
+                {data.documents.map((d) => <span key={d.id} className={`perm ${mobile.portalDoc}`}><FileText size={12} style={{ marginRight: 5 }} />{d.name} · {tdk(d.kind as 'OTHER')}</span>)}
               </div>
             </div>
           )}

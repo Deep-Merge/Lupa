@@ -14,12 +14,15 @@ export interface ClientFull {
 }
 export const CLIENT_TYPES = ['PUBLIC', 'PRIVATE', 'INTERNATIONAL'] as const;
 
-export function ClientDrawer({ open, onClose, client, onDone }: { open: boolean; onClose(): void; client?: ClientFull; onDone(id: string): void }) {
+export function ClientDrawer({ open, onClose, client, onDone, suggested }: {
+  open: boolean; onClose(): void; client?: ClientFull; onDone(id: string): void;
+  suggested?: { name: string; taxId?: string | null };
+}) {
   const t = useTranslations('clients');
   const tc = useTranslations('common');
   const tt = useTranslations('enums.clientType');
   const blank = () => ({
-    companyId: '', name: client?.name ?? '', taxId: client?.taxId ?? '', type: (client?.type ?? 'PRIVATE') as ClientType, sector: client?.sector ?? '', city: client?.city ?? '',
+    companyId: '', name: client?.name ?? suggested?.name ?? '', taxId: client?.taxId ?? suggested?.taxId ?? '', type: (client?.type ?? 'PRIVATE') as ClientType, sector: client?.sector ?? '', city: client?.city ?? '',
     country: client?.country ?? 'Colombia', address: client?.address ?? '', email: client?.email ?? '', phone: client?.phone ?? '', notes: client?.notes ?? '',
   });
   const f = useForm(blank());
