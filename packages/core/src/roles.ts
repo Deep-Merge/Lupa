@@ -1,5 +1,5 @@
 /**
- * Lupa 4.0 roles. Permissions live here, in code, so the API guard and the web menu always agree.
+ * Role defaults and limits shared by the API and the web editor.
  * Each user also has a company scope: one company, or the whole group (companyId null).
  */
 export const ROLES = ['DIRECTOR', 'FINANCE', 'PROJECT_LEAD', 'COLLABORATOR', 'SALES', 'AUDITOR'] as const;
@@ -36,14 +36,52 @@ const WRITE: Record<Role, readonly Area[]> = {
   AUDITOR: ['notifications'],
 };
 
-export const canView = (r: Role, a: Area) => VIEW[r].includes(a);
-export const canWrite = (r: Role, a: Area) => WRITE[r].includes(a);
+export const ACCESS_LEVELS = ['none', 'view', 'write'] as const;
+export type AccessLevel = (typeof ACCESS_LEVELS)[number];
+export type RoleAccess = Record<Area, AccessLevel>;
+export type RoleOverrides = Partial<Record<Role, RoleAccess>>;
+export interface AccessUser { role: Role; access?: RoleAccess }
+
+const defaultLevel = (r: Role, a: Area): AccessLevel => WRITE[r].includes(a) ? 'write' : VIEW[r].includes(a) ? 'view' : 'none';
+export function defaultAccess(r: Role): RoleAccess {
+  return Object.fromEntries(AREAS.map((a) => [a, defaultLevel(r, a)])) as RoleAccess;
+}
+
+/** Group administrators retain control. Assignment, financial and audit constraints survive role edits. */
+export function allowedAccess(r: Role, a: Area): readonly AccessLevel[] {
+  if (a === 'dashboard') return r === 'DIRECTOR' ? ['view', 'write'] : ['view'];
+  if (a === 'notifications') return ['none', 'write'];
+  if (r === 'DIRECTOR') return a === 'users' || a === 'settings' ? ['write'] : ACCESS_LEVELS;
+  if (a === 'settings') return ['none'];
+  if (r === 'COLLABORATOR' || r === 'PROJECT_LEAD') {
+    if (!VIEW[r].includes(a)) return ['none'];
+    return WRITE[r].includes(a) ? ACCESS_LEVELS : ['none', 'view'];
+  }
+  if (r === 'AUDITOR' || ['users', 'audit', 'reports'].includes(a)) return ['none', 'view'];
+  return ACCESS_LEVELS;
+}
+
+/** Fill new modules from defaults and fail closed on out-of-policy stored levels. */
+export function effectiveAccess(role: Role, saved?: RoleAccess): RoleAccess {
+  const access = defaultAccess(role);
+  if (saved) for (const area of AREAS) {
+    const level = saved[area];
+    const allowed = allowedAccess(role, area);
+    if (level !== undefined) access[area] = allowed.includes(level) ? level : allowed[0];
+  }
+  return access;
+}
+
+const level = (u: Role | AccessUser, a: Area) =>
+  typeof u === 'string' ? defaultLevel(u, a) : u.access?.[a] ?? defaultLevel(u.role, a);
+export const canView = (u: Role | AccessUser, a: Area) => level(u, a) !== 'none';
+export const canWrite = (u: Role | AccessUser, a: Area) => level(u, a) === 'write';
 /** Collaborators never see money. */
 export const seesMoney = (r: Role) => r !== 'COLLABORATOR';
 /** Project leads and collaborators reach only the projects they lead or are assigned to. */
 export const projectReach = (r: Role): 'all' | 'assigned' => (r === 'PROJECT_LEAD' || r === 'COLLABORATOR' ? 'assigned' : 'all');
 /** Opening a new project is an organisation decision, not an assigned-project one. */
-export const canCreateProjects = (r: Role) => canWrite(r, 'projects') && projectReach(r) === 'all';
+export const canCreateProjects = (u: Role | AccessUser) => canWrite(u, 'projects') && projectReach(typeof u === 'string' ? u : u.role) === 'all';
 
 /** Reference sheet for "Users and roles": derived from the tables above, so it can never drift. */
 export const ROLE_PROFILES = ROLES.map((role) => ({

@@ -5,7 +5,7 @@ import { and, asc, desc, eq, like, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import PDFDocument from 'pdfkit';
 import {
-  checkLine, checkQuoteAction, formatMoney, inCompany, lineTotals, normaliseOpportunity, quoteNumber, quoteState, quoteTotals,
+  canView, canWrite, checkLine, checkQuoteAction, formatMoney, inCompany, lineTotals, normaliseOpportunity, quoteNumber, quoteState, quoteTotals,
   type CompanyScope, type Locale, type QuoteAction, type QuoteLine,
 } from '@lupa/core';
 import { changes, clients, companies, contracts, opportunities, projects, quoteLines, quotes, users } from '../db/schema.js';
@@ -64,8 +64,9 @@ export class OpportunitiesController {
   }
 
   @Get(':id')
-  async get(@InScope() scope: CompanyScope, @Param('id') id: string) {
+  async get(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string) {
     const o = await this.opp(scope, id);
+    if (!canView(u, 'quotes')) return { ...o, quotes: [] };
     const qs = await this.db.select({ id: quotes.id, number: quotes.number, version: quotes.version, status: quotes.status, total: quotes.total, validUntil: quotes.validUntil, currency: quotes.currency })
       .from(quotes).where(eq(quotes.opportunityId, id)).orderBy(desc(quotes.createdAt));
     const cutoff = todayBogota();
@@ -165,6 +166,7 @@ export class QuotesController {
    */
   @Post('from-change/:changeId')
   async fromChange(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('changeId') changeId: string) {
+    if (!canWrite(u, 'projects')) fail('forbidden');
     const [c] = await this.db.select().from(changes).where(eq(changes.id, changeId));
     if (!c) throw notFound();
     const p = await this.ledger.project(u, scope, c.projectId);
@@ -197,6 +199,7 @@ export class QuotesController {
   /** Accepted change quote → addition to the project's contract, applied to the project too. */
   @Post(':id/amendment')
   async toAmendment(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: ToAmendment }) b: z.infer<typeof ToAmendment>) {
+    if (!canWrite(u, 'contracts') || !canWrite(u, 'projects')) fail('forbidden');
     const q = await this.guard(scope, id, 'toAmendment');
     const [c] = await this.db.select().from(changes).where(eq(changes.id, q.changeId!));
     if (!c) throw notFound();
@@ -212,7 +215,7 @@ export class QuotesController {
   }
 
   @Get()
-  async list(@InScope() scope: CompanyScope, @Query('cutoff') cutoffQ?: string) {
+  async list(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Query('cutoff') cutoffQ?: string) {
     const cutoff = cutoffQ ?? todayBogota();
     const rows = await this.db
       .select({ q: quotes, clientName: clients.name, opportunityName: opportunities.name, contractCode: contracts.code })
@@ -222,7 +225,8 @@ export class QuotesController {
       .leftJoin(contracts, eq(contracts.id, quotes.contractId))
       .where(inScope(quotes.companyId, scope))
       .orderBy(desc(quotes.issueDate), desc(quotes.number), desc(quotes.version));
-    return rows.map(({ q, ...r }) => ({ ...q, ...r, state: quoteState(q, cutoff) }));
+    return rows.map(({ q, ...r }) => ({ ...q, clientName: r.clientName, state: quoteState(q, cutoff),
+      opportunityName: canView(u, 'opportunities') ? r.opportunityName : null, contractCode: canView(u, 'contracts') ? r.contractCode : null }));
   }
 
   private async quote(scope: CompanyScope, id: string) {
@@ -232,7 +236,7 @@ export class QuotesController {
   }
 
   @Get(':id')
-  async get(@InScope() scope: CompanyScope, @Param('id') id: string, @Query('cutoff') cutoffQ?: string) {
+  async get(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Query('cutoff') cutoffQ?: string) {
     const cutoff = cutoffQ ?? todayBogota();
     const q = await this.quote(scope, id);
     const [ls, versions, [cl], [op], [k]] = await Promise.all([
@@ -244,7 +248,8 @@ export class QuotesController {
       q.contractId ? this.db.select({ id: contracts.id, code: contracts.code, status: contracts.status }).from(contracts).where(eq(contracts.id, q.contractId)) : Promise.resolve([]),
     ]);
     return {
-      ...q, state: quoteState(q, cutoff), lines: ls, client: cl, opportunity: op ?? null, contract: k ?? null,
+      ...q, state: quoteState(q, cutoff), lines: ls, client: cl,
+      opportunity: canView(u, 'opportunities') ? op ?? null : null, contract: canView(u, 'contracts') ? k ?? null : null,
       versions: versions.map((v) => ({ ...v, state: quoteState(v, cutoff) })),
     };
   }
@@ -332,7 +337,7 @@ export class QuotesController {
     const q = await this.guard(scope, id, 'send');
     const [out] = await this.db.update(quotes).set({ status: 'SENT', sentAt: todayBogota() }).where(eq(quotes.id, id)).returning();
     // A sent quote moves its opportunity to "Propuesta" if it was still earlier in the funnel.
-    if (q.opportunityId) {
+    if (q.opportunityId && canWrite(u, 'opportunities')) {
       await this.db.update(opportunities).set({ stage: 'PROPOSAL' })
         .where(and(eq(opportunities.id, q.opportunityId), sql`${opportunities.stage} in ('NEW','QUALIFYING','DIAGNOSIS')`));
     }
@@ -347,7 +352,7 @@ export class QuotesController {
     const q = await this.guard(scope, id, 'accept', b);
     return this.db.transaction(async (tx) => {
       const [out] = await tx.update(quotes).set({ status: 'ACCEPTED', decidedAt: todayBogota(), evidence: b.evidence!.trim() }).where(eq(quotes.id, id)).returning();
-      if (q.opportunityId) {
+      if (q.opportunityId && canWrite(u, 'opportunities')) {
         await tx.update(opportunities).set({ stage: 'WON', probability: 100, closedAt: todayBogota(), lossReason: null }).where(eq(opportunities.id, q.opportunityId));
       }
       await this.audit.log(u, 'status:ACCEPTED', 'quote', id, `${q.number} v${q.version} · ${b.evidence}`, undefined, { companyId: q.companyId, tx });
@@ -396,6 +401,7 @@ export class QuotesController {
   /** Accepted quote → draft contract with the quoted total, linked both ways. */
   @Post(':id/contract')
   async toContract(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Body({ schema: ToContract }) b: z.infer<typeof ToContract>) {
+    if (!canWrite(u, 'contracts')) fail('forbidden');
     const q = await this.guard(scope, id, 'toContract');
     if (b.endDate && b.endDate < b.startDate) fail('endBeforeStart');
     try {

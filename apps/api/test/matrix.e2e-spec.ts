@@ -9,7 +9,7 @@
 import type { INestApplication } from '@nestjs/common';
 import request from 'supertest';
 import { PasswordHasher } from '@nestjs/authentication';
-import { AREAS, ROLES, canView, canWrite, type Area, type Role } from '@lupa/core';
+import { AREAS, ROLES, canView, canWrite, defaultAccess, type Area, type Role } from '@lupa/core';
 import * as s from '../src/db/schema.js';
 import { ORIGIN, freshDb, signIn, startApp } from './helpers.js';
 
@@ -38,6 +38,7 @@ describe('permission matrix and isolation (e2e)', () => {
   const B = {} as Record<string, string>;
   const as = {} as Record<Role, Client>;
   let finB: Client;
+  let dirB: Client;
 
   beforeAll(async () => {
     const t = await freshDb('lupa_test_matrix');
@@ -51,6 +52,7 @@ describe('permission matrix and isolation (e2e)', () => {
     const users = {} as Record<Role, typeof s.users.$inferSelect>;
     for (const r of ROLES) users[r] = await user(`${r.toLowerCase()}@m.test`, r, null);
     await user('finb@m.test', 'FINANCE', coB.id);
+    await user('dirb@m.test', 'DIRECTOR', coB.id);
 
     for (const [X, co, code] of [[A, coA, 'AAA'], [B, coB, 'BBB']] as const) {
       const [cl] = await db.insert(s.clients).values({ companyId: co.id, name: `Cliente ${code}` }).returning();
@@ -73,6 +75,7 @@ describe('permission matrix and isolation (e2e)', () => {
     app = await startApp(t.url);
     for (const r of ROLES) as[r] = await signIn(app, `${r.toLowerCase()}@m.test`, PASS);
     finB = await signIn(app, 'finb@m.test', PASS);
+    dirB = await signIn(app, 'dirb@m.test', PASS);
   }, 90_000);
 
   afterAll(async () => {
@@ -196,5 +199,67 @@ describe('permission matrix and isolation (e2e)', () => {
     }
     expect((await finB.patch(`/alert-rules/${ZERO}`).send({ days: 3 })).status).toBe(403);
     expect((await as.DIRECTOR.get('/alert-rules')).status).toBe(200);
+  });
+
+  it('only group directors manage access, with a complete and constrained module map', async () => {
+    const path = '/users/roles';
+    const dir = as.DIRECTOR;
+    const access = defaultAccess('SALES');
+    expect((await dir.get(path).expect(200)).body.SALES).toEqual(access);
+    expect((await as.AUDITOR.get(path).expect(200)).body.SALES).toEqual(access);
+    await as.SALES.get(path).expect(403);
+    for (const actor of [dirB, as.AUDITOR, as.FINANCE, as.COLLABORATOR]) {
+      await actor.patch(path + '/SALES').send({ access }).expect(403);
+    }
+    for (const invalid of [{}, { ...access, social: 'write' }, { ...access, settings: 'write' }, { ...access, users: 'write' },
+      { ...access, billing: 'bogus' }, { ...access, dashboard: 'none' }]) {
+      await dir.patch(path + '/SALES').send({ access: invalid }).expect(400);
+    }
+    await dir.patch(path + '/OTHER').send({ access }).expect(400);
+    await dir.patch(path + '/DIRECTOR').send({ access: { ...defaultAccess('DIRECTOR'), users: 'view' } }).expect(400);
+    await dir.patch(path + '/AUDITOR').send({ access: { ...defaultAccess('AUDITOR'), billing: 'write' } }).expect(400);
+    await dir.patch(path + '/COLLABORATOR').send({ access: { ...defaultAccess('COLLABORATOR'), costs: 'view' } }).expect(400);
+    expect((await dir.get(path).expect(200)).body.SALES).toEqual(access);
+  });
+
+  it('updates active sessions, linked views and downloads, without changing other roles or company scope', async () => {
+    const path = '/users/roles';
+    const dir = as.DIRECTOR;
+    const project = (await dir.get('/projects/' + B.project).expect(200)).body;
+    expect(Number(project.contractAmount)).toBe(100000000);
+    expect(Number(project.amount)).toBe(60000000);
+    const finance = { ...defaultAccess('FINANCE'), projects: 'view', tasks: 'write', clients: 'view', contracts: 'none',
+      documents: 'none', payments: 'none', notifications: 'none' };
+    const sales = { ...defaultAccess('SALES'), billing: 'view', projects: 'none' };
+    await Promise.all([dir.patch(path + '/FINANCE').send({ access: finance }).expect(200),
+      dir.patch(path + '/SALES').send({ access: sales }).expect(200)]);
+    const roles = (await dir.get(path).expect(200)).body;
+    expect(roles.FINANCE).toEqual(finance);
+    expect(roles.SALES).toEqual(sales);
+    expect(roles.AUDITOR).toEqual(defaultAccess('AUDITOR'));
+    expect((await as.FINANCE.get('/auth/me')).body.user.access).toEqual(finance);
+    expect((await finB.get('/auth/me')).body.user.access).toEqual(finance);
+    expect((await finB.get('/settings')).body).not.toHaveProperty('roleAccess');
+    await finB.get('/contracts').expect(403);
+    await finB.post('/clients').send({}).expect(403);
+    await finB.get('/clients').expect(200);
+    await finB.get('/documents?projectId=' + B.project).expect(403);
+    await finB.get('/documents/' + ZERO + '/versions/1').expect(403);
+    await finB.get('/export/payments').expect(403);
+    expect((await finB.get('/dashboard/detail/received')).body.rows).toEqual([]);
+    await finB.get('/notifications').expect(403);
+    await finB.patch('/projects/' + B.project).send({ name: 'Otro nombre' }).expect(403);
+    expect((await finB.get('/clients/' + B.client)).body.contracts).toEqual([]);
+    expect((await finB.get('/projects/' + B.project)).body).toMatchObject({ contractName: null, contractAmount: null, documents: [], payments: [] });
+    await finB.patch('/tasks/' + B.task).send({ title: 'Prueba de permisos' }).expect(200);
+    await finB.patch('/tasks/' + A.task).send({ title: 'Otra empresa' }).expect(404);
+    await as.SALES.get('/bills').expect(200);
+    await as.SALES.post('/bills').send({}).expect(403);
+    expect((await as.SALES.get('/contracts/' + A.contract)).body.projects).toEqual([]);
+    const audit = (await dir.get('/audit')).body;
+    expect(audit.rows ?? audit).toContainEqual(expect.objectContaining({ entity: 'role', entityId: 'FINANCE' }));
+    await dir.patch(path + '/FINANCE').send({ access: defaultAccess('FINANCE') }).expect(200);
+    await dir.patch(path + '/SALES').send({ access: defaultAccess('SALES') }).expect(200);
+    await finB.get('/contracts').expect(200);
   });
 });

@@ -2,6 +2,7 @@
 
 import { useEffect, useMemo, useState } from 'react';
 import Link from 'next/link';
+import mobile from '../commercial.module.css';
 import { useRouter, useSearchParams } from 'next/navigation';
 import useSWR from 'swr';
 import { AnimatePresence, motion } from 'motion/react';
@@ -10,6 +11,7 @@ import { CalendarClock, FileText, Handshake, LayoutGrid, List, Pencil, Plus, Tar
 import { canWrite, funnel, OPP_STAGES, weighted, type Currency, type OppStage } from '@lupa/core';
 import { api } from '@/lib/api';
 import { cleanMoney, useForm } from '@/lib/form';
+import { useModuleVisibility } from '@/lib/modules';
 import { todayBogota, useErrorText, useFmt, useToast } from '@/lib/providers';
 import type { QuoteStatus } from '@lupa/core';
 import type { ClientRow, OpportunityRow } from '@/lib/types';
@@ -35,7 +37,8 @@ export default function Opportunities() {
   const sp = useSearchParams();
   const router = useRouter();
   const me = useMe();
-  const can = !!me && canWrite(me.user.role, 'opportunities');
+  const { isVisible } = useModuleVisibility();
+  const can = !!me && canWrite(me.user, 'opportunities');
   const { data, error, mutate } = useSWR<OpportunityRow[]>('/opportunities');
   const [view, setView] = useState<View>('board');
   const [currency, setCurrency] = useState<Currency>('COP');
@@ -112,7 +115,7 @@ export default function Opportunities() {
       <Drawer open={!!open} onClose={() => setOpen(null)} title={open?.name ?? ''} sub={open?.clientName}
         footer={open && can ? <>
           <button className="btn btn-ghost" onClick={() => setForm(open)}><Pencil size={15} />{tc('edit')}</button>
-          {open.stage !== 'WON' && open.stage !== 'LOST' && me && canWrite(me.user.role, 'quotes') &&
+          {open.stage !== 'WON' && open.stage !== 'LOST' && me && isVisible('quotes') && canWrite(me.user, 'quotes') &&
             <button className="btn btn-primary" onClick={() => router.push(`/quotes?new=1&opportunity=${open.id}`)}><FileText size={15} />{t('prepareQuote')}</button>}
         </> : undefined}>
         {open && <OppDetail o={open} can={can} onMove={(s) => move(open, s)} />}
@@ -190,11 +193,13 @@ function OppDetail({ o, can, onMove }: { o: OpportunityRow; can: boolean; onMove
   const ts = useTranslations('enums.oppStage');
   const tq = useTranslations('enums.quoteStatus');
   const fmt = useFmt();
-  const { data } = useSWR<OpportunityRow & { quotes: { id: string; number: string; version: number; state: QuoteStatus; total: string; currency: Currency; validUntil: string }[] }>(`/opportunities/${o.id}`);
+  const { isVisible } = useModuleVisibility();
+  const showQuotes = isVisible('quotes');
+  const { data } = useSWR<OpportunityRow & { quotes: { id: string; number: string; version: number; state: QuoteStatus; total: string; currency: Currency; validUntil: string }[] }>(showQuotes ? `/opportunities/${o.id}` : null);
   return (
-    <div style={{ display: 'grid', gap: 22 }}>
+    <div className={mobile.detail} style={{ display: 'grid', gap: 22 }}>
       <div>
-        <div className="serif num" style={{ fontSize: 32, lineHeight: 1.1 }}>{fmt.money(o.value, o.currency)}</div>
+        <div className={`serif num ${mobile.amount}`}>{fmt.money(o.value, o.currency)}</div>
         <p className="sub" style={{ marginTop: 6 }}>{t('weighted')}: <b className="num" style={{ color: 'var(--ink)' }}>{fmt.money(weighted(o).toFixed(2), o.currency)}</b> · {o.probability}%</p>
       </div>
       {can && (
@@ -204,24 +209,24 @@ function OppDetail({ o, can, onMove }: { o: OpportunityRow; can: boolean; onMove
       )}
       <div>
         {!can && <Kv k={t('stage')} v={<Badge value={STAGE_TONE[o.stage]} label={ts(o.stage)} />} />}
-        <Kv k={tc('client')} v={<Link className="link-quiet" href={`/clients/${o.clientId}`}>{o.clientName}</Link>} />
+        <Kv k={tc('client')} v={isVisible('clients') ? <Link className="link-quiet" href={`/clients/${o.clientId}`}>{o.clientName}</Link> : o.clientName} />
         <Kv k={t('owner')} v={o.ownerName ?? '—'} />
         <Kv k={t('expectedClose')} v={fmt.date(o.expectedClose, 'long')} />
         <Kv k={t('nextContact')} v={fmt.date(o.nextContact, 'long')} />
         {o.lossReason && <Kv k={t('lossReason')} v={o.lossReason} />}
       </div>
       {o.notes && <p style={{ margin: 0, color: 'var(--muted)', fontSize: 14, whiteSpace: 'pre-wrap' }}>{o.notes}</p>}
-      <div>
+      {showQuotes && <div>
         <div className="card-t" style={{ marginBottom: 6 }}>{t('quotes')}</div>
         {data?.quotes.map((q) => (
-          <Link key={q.id} href={`/quotes?open=${q.id}`} className="plain ver-row">
+          <Link key={q.id} href={`/quotes?open=${q.id}`} className={`plain ver-row ${mobile.linked}`}>
             <span className="num" style={{ flex: 1, fontWeight: 600 }}>{q.number} <span style={{ color: 'var(--muted)', fontWeight: 400 }}>v{q.version}</span></span>
             <span className="num">{fmt.money(q.total, q.currency)}</span>
             <QuoteBadge s={q.state} label={tq(q.state)} />
           </Link>
         ))}
         {data && data.quotes.length === 0 && <p className="sub">{tc('empty')}</p>}
-      </div>
+      </div>}
     </div>
   );
 }

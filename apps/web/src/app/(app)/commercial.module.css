@@ -1,0 +1,102 @@
+.amount { font-size: 32px; line-height: 1.1; }
+.portalProject { display: grid; grid-template-columns: 1fr 180px auto; gap: 16px; }
+.portalBill { display: flex; gap: 14px; }
+.portalProject, .portalBill { align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.portalDoc:global(.perm) { height: 26px; font-size: 12px; }
+.contact { display: flex; gap: 12px; align-items: center; padding: 12px 0; border-bottom: 1px solid var(--line); }
+.contactBody { flex: 1; min-width: 0; }
+.contactInfo { display: flex; gap: 12px; flex-wrap: wrap; color: var(--muted); font-size: 12.5px; }
+.lineEditor { min-width: 760px; }
+
+@media (max-width: 820px) {
+  .detail { grid-template-columns: minmax(0, 1fr); overflow-wrap: anywhere; }
+  .detail > * { min-width: 0; }
+  .amount { font-size: clamp(22px, 7vw, 32px); }
+  .linked:global(.ver-row) {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr) auto;
+    gap: 8px;
+    overflow-wrap: anywhere;
+  }
+  .linked > :first-child { grid-column: 1 / -1; }
+  .contact {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    gap: 8px;
+  }
+  .contactBody { display: contents; }
+  .contact > button { grid-column: 3; grid-row: 1; }
+  .contact svg { flex: none; }
+  .contactInfo { grid-column: 1 / -1; row-gap: 5px; }
+  .contactInfo a { min-width: 0; overflow-wrap: anywhere; }
+  .portalProject { grid-template-columns: minmax(0, 1fr) auto; gap: 8px 16px; }
+  .portalProject > :first-child { grid-column: 1 / -1; }
+  .portalBill { flex-wrap: wrap; gap: 6px 12px; justify-content: space-between; }
+  .portalBill > :first-child { flex-basis: 100% !important; }
+  .portalDoc:global(.perm) {
+    white-space: normal;
+    height: auto;
+    max-width: 100%;
+    padding-block: 6px;
+    overflow-wrap: anywhere;
+  }
+  .portalDoc svg { flex: none; }
+}
+
+/* Show the column headings with each line on narrow quote forms and details. */
+@media (max-width: 820px) {
+  .lineEditor, .lineList, .lineEditor tbody, .lineList tbody {
+    display: grid;
+    grid-template-columns: minmax(0, 1fr);
+    min-width: 0;
+    gap: 12px;
+  }
+  .lineEditor thead, .lineList thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+  }
+  .lineEditor tr, .lineList tr {
+    display: grid;
+    border: 1px solid var(--line);
+    border-radius: var(--radius);
+    padding: 12px;
+    gap: 10px;
+  }
+  .lineEditor tr { grid-template-columns: repeat(6, minmax(0, 1fr)); }
+  .lineList tr { grid-template-columns: minmax(0, 1fr); }
+  .lineEditor td, .lineList td {
+    min-width: 0;
+    padding: 0 !important;
+    display: flex;
+    gap: 6px;
+    align-items: center;
+    justify-content: space-between;
+    flex-wrap: wrap;
+    font-size: 14px;
+    overflow-wrap: anywhere;
+  }
+  .lineEditor td[data-l]::before, .lineList td[data-l]::before {
+    content: attr(data-l);
+    font-size: 12.5px;
+    color: var(--muted);
+    font-weight: 500;
+    text-align: left;
+    letter-spacing: normal;
+  }
+  .lineEditor td:nth-child(-n+5), .lineList td:first-child {
+    flex-direction: column;
+    align-items: stretch;
+  }
+  .lineEditor td:first-child { grid-column: 1 / -1; }
+  .lineEditor td:nth-child(2) { grid-column: span 2; }
+  .lineEditor td:nth-child(3) { grid-column: span 4; }
+  .lineEditor td:nth-child(4), .lineEditor td:nth-child(5) { grid-column: span 3; }
+  .lineEditor td:nth-child(6) { grid-column: span 5; }
+  .lineEditor td:last-child { justify-content: flex-end; }
+  .lineEditor input { min-width: 0; }
+  .totals:global(.ql-total) { width: 100%; min-width: 0; }
+  .totals:global(.ql-total) div { flex-wrap: wrap; gap: 3px 10px; }
+}

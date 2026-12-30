@@ -4,13 +4,13 @@ import { CurrentUser } from '@nestjs/authentication';
 import { and, desc, eq, ilike, inArray, lt, ne, notInArray, or, sql } from 'drizzle-orm';
 import {
   D, commitmentState, agingBucket, balance, cashMargin, daysBetween, effective, instalmentState, isIssued, metrics, monthlyFlow, plannedMargin, seesMoney,
-  type CompanyScope, type Currency, type Locale,
+  canView, type CompanyScope, type Currency, type Locale,
 } from '@lupa/core';
 import { auditLog, bills, clients, commitments, companies, contracts, expenses, payments, projects, tasks, users } from '../db/schema.js';
 import { AlertsService } from '../common/alerts.js';
 import { loadIndicators } from './ops.module.js';
-import { Area, InScope, type AuthUser, type Db, inScope, notFound, todayBogota } from '../common/common.js';
-import { LedgerService, hideMoney } from '../common/ledger.js';
+import { Area, InScope, type AuthUser, type Db, fail, inScope, notFound, todayBogota } from '../common/common.js';
+import { LedgerService, byInstalmentDate, hideMoney } from '../common/ledger.js';
 import { csvFile, type Cell, type CsvRes } from '../common/csv.js';
 
 type Ledger = Awaited<ReturnType<LedgerService['load']>>;
@@ -54,7 +54,7 @@ export class InsightsController {
     const l = await this.ledgerFor(u, scope, currency, clientId);
     const names = new Map((await this.db.select({ id: clients.id, name: clients.name }).from(clients).where(inScope(clients.companyId, scope))).map((c) => [c.id, c.name]));
     const ind = await loadIndicators(this.db, l, cutoff, money);
-    const live = l.projectRows.filter((p) => p.status !== 'CLOSED');
+    const live = canView(u, 'projects') ? l.projectRows.filter((p) => p.status !== 'CLOSED') : [];
     const projectsOut = live
       .map((p) => {
         const m = metrics({ projects: [p], instalments: l.instalments, payments: l.payments, expenses: l.expenses }, cutoff);
@@ -70,13 +70,14 @@ export class InsightsController {
     // Próximos cobros: the next issued bills with a balance, by due date.
     const ids = l.projectRows.map((p) => p.id);
     const billRows = money && ids.length ? await this.db.select({ id: bills.id, instalmentId: bills.instalmentId, number: bills.number }).from(bills).where(and(inArray(bills.projectId, ids), ne(bills.status, 'CANCELLED'), ne(bills.status, 'DRAFT'))) : [];
-    const upcoming = money
+    const upcoming = money && canView(u, 'billing')
       ? l.instalments
-          .filter((i) => ['ISSUED', 'PARTIAL', 'OVERDUE'].includes(instalmentState(i, l.payments, cutoff)))
+          .filter((i) => isIssued(i, cutoff))
           .map((i) => {
             const b = billRows.find((x) => x.instalmentId === i.id);
             return { id: i.id, name: i.name, billId: b?.id ?? null, billNumber: b?.number ?? null, projectId: i.projectId, projectName: l.projectRows.find((p) => p.id === i.projectId)?.name ?? '', dueDate: i.dueDate, state: instalmentState(i, l.payments, cutoff), balance: balance(i, l.payments, cutoff).toFixed(2) };
           })
+          .filter((r) => r.state !== 'PAID')
           .sort((a, b) => a.dueDate.localeCompare(b.dueDate))
           .slice(0, 6)
       : [];
@@ -86,7 +87,7 @@ export class InsightsController {
     const byCompany = money && (scope === null || scope.length > 1) ? await this.companyRows(l, scope, cutoff) : [];
 
     const alerts = await this.alertsSvc.forUser(u, scope, cutoff);
-    const overdueTasks = ids.length
+    const overdueTasks = ids.length && canView(u, 'tasks')
       ? (await this.db.select({ id: tasks.id, ownerId: tasks.ownerId }).from(tasks).where(and(inArray(tasks.projectId, ids), notInArray(tasks.status, ['DONE', 'CANCELLED']), lt(tasks.dueDate, cutoff))))
           .filter((t) => u.role !== 'COLLABORATOR' || t.ownerId === u.id).length
       : 0;
@@ -162,6 +163,9 @@ export class InsightsController {
         }).filter((r) => Number(r.amount) !== 0);
         total = kpi === 'cash' ? m.cash : cashMargin(m.cash, m.received);
     }
+    // Dashboard totals stay available. The drill-down lists individual source records.
+    const detailArea = { receivable: 'receivables', toBill: 'projects', received: 'payments', paid: 'costs', cash: 'projects', cashMargin: 'projects' } as const;
+    if (!canView(u, detailArea[kpi as Kpi])) rows = [];
     rows.sort((a, b) => Math.abs(Number(b.amount)) - Math.abs(Number(a.amount)));
     return { kpi, currency, cutoff, total, received: m.received, paid: m.paidOut, rows: rows.map((r) => ({ ...r, projectName: pname(r.projectId), companyId: proj.get(r.projectId)?.companyId ?? null })) };
   }
@@ -201,7 +205,7 @@ export class InsightsController {
     const coms = ids.length ? await this.db.select().from(commitments).where(inArray(commitments.projectId, ids)) : [];
     const m = metrics(l, cutoff);
     const rows = l.instalments
-      .filter((i) => i.status === 'ISSUED' && i.issueDate <= cutoff)
+      .filter((i) => isIssued(i, cutoff))
       .map((i) => {
         const p = l.projectRows.find((x) => x.id === i.projectId)!;
         const bal = balance(i, l.payments, cutoff);
@@ -225,7 +229,7 @@ export class InsightsController {
         const draft = billRows.find((b) => b.instalmentId === i.id && b.status === 'DRAFT');
         return { id: i.id, name: i.name, companyId: l.projectRows.find((p) => p.id === i.projectId)?.companyId ?? null, projectId: i.projectId, projectName: l.projectRows.find((p) => p.id === i.projectId)?.name ?? '', projectCode: l.projectRows.find((p) => p.id === i.projectId)?.code ?? '', amount: i.amount, issueDate: i.issueDate, dueDate: i.dueDate, draftBillId: draft?.id ?? null, draftNumber: draft?.number ?? null };
       })
-      .sort((a, b) => a.issueDate.localeCompare(b.issueDate));
+      .sort(byInstalmentDate('issueDate'));
     const broken = coms.filter((c) => commitmentState(c, cutoff) === 'BROKEN').length;
     return { currency, cutoff, summary: { receivable: m.receivable, overdue: m.overdue, current: m.current, toBill: m.toBill, aging: m.aging, brokenCommitments: broken }, rows, toBill };
   }
@@ -252,7 +256,8 @@ export class InsightsController {
       out.push(...cl.map((r) => ({ type: 'client' as const, ...r })), ...ks.map((r) => ({ type: 'contract' as const, ...r })),
         ...bs.map((r) => ({ type: 'bill' as const, ...r })), ...ps.map((r) => ({ type: 'payment' as const, ...r })));
     }
-    return out;
+    const area = { project: 'projects', client: 'clients', contract: 'contracts', bill: 'billing', payment: 'payments' } as const;
+    return out.filter((result) => canView(u, area[result.type]));
   }
 
   /** Audit trail of the companies in scope. With "all companies", group-level entries show too. */
@@ -306,7 +311,8 @@ export class InsightsController {
     @Query('currency') currency: Currency = 'COP',
     @Res({ passthrough: true }) res: { setHeader(k: string, v: string): void },
   ) {
-    if (!['projects', 'receivables', 'payments', 'expenses'].includes(kind)) throw notFound();
+    if (kind !== 'projects' && kind !== 'receivables' && kind !== 'payments' && kind !== 'expenses') throw notFound();
+    if (!canView(u, kind === 'expenses' ? 'costs' : kind)) fail('forbidden');
     return this.csv(u, scope, kind, lang, currency, res);
   }
 

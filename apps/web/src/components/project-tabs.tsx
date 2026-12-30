@@ -10,9 +10,11 @@ import { Check, CheckCircle2, Clock, FileText, Hourglass, Pencil, Plus, RotateCc
 import { DELIVERABLE_STATUSES, PROJECT_ROLES, type DeliverableStatus, type ProjectRole } from '@lupa/core';
 import { api } from '@/lib/api';
 import { cleanMoney, useForm } from '@/lib/form';
+import { useModuleVisibility } from '@/lib/modules';
 import { todayBogota, useErrorText, useFmt, useToast } from '@/lib/providers';
 import type { ChangeBilling, ChangeRow, ChangeStatus, ChangeType, DeliverableRow, HistoryRow, HourRow, MemberRow, OrderRow, ProjectDetail, Risk, RiskRow, TaskRow, User } from '@/lib/types';
 import { MoneyInput } from './forms';
+import styles from './operations.module.css';
 import { OrderDialog, OrderForm, OrdersTable, type OrderFormValue } from './orders';
 import { Badge, DataTable, Dialog, Drawer, Empty, Field, FormError, Grid, Item, KpiCard, LoadingCards, Segmented, Stagger } from './ui';
 import { Select } from './select';
@@ -51,7 +53,7 @@ export function ActivitiesTab({ p, canEdit }: { p: ProjectDetail; canEdit: boole
         </div>
         {!data ? <LoadingCards n={2} h={80} /> : <TaskViews view={view} rows={data} canEdit={canEdit} onOpen={(x) => setForm(x)} onChanged={() => mutate()} />}
       </Item>
-      <TaskForm value={form} projectId={p.id} onClose={() => setForm(null)} onDone={() => mutate()} />
+      <TaskForm value={form} canEdit={canEdit} projectId={p.id} onClose={() => setForm(null)} onDone={() => mutate()} />
     </Stagger>
   );
 }
@@ -162,6 +164,8 @@ export function ChangesTab({ p, canEdit, canQuote, money, onChanged }: { p: Proj
   const toast = useToast();
   const errText = useErrorText();
   const router = useRouter();
+  const { isVisible } = useModuleVisibility();
+  const showQuotes = isVisible('quotes');
   const { data, mutate } = useSWR<ChangeRow[]>(`/projects/${p.id}/changes`);
   const [form, setForm] = useState<ChangeRow | 'new' | null>(null);
   const [amend, setAmend] = useState<ChangeRow | null>(null);
@@ -191,8 +195,10 @@ export function ChangesTab({ p, canEdit, canQuote, money, onChanged }: { p: Proj
               { key: 'billing', label: t('billing'), hideSm: true, render: (c) => <span style={{ fontSize: 13 }}>{tb(c.billing)}{c.amendmentRef ? <span className="num" style={{ color: 'var(--muted)' }}> · {c.amendmentRef}</span> : ''}</span> },
               { key: 'act', label: '', render: (c) => (
                 <span style={{ display: 'inline-flex', gap: 6 }} onClick={(e) => e.stopPropagation()}>
-                  {c.quote && <Link className="btn btn-quiet btn-sm" href={`/quotes?open=${c.quote.id}`}><FileText size={13} />{c.quote.number} · {tq(c.quote.status)}</Link>}
-                  {canQuote && !c.quote && !c.amendmentId && c.status !== 'REJECTED' && <button className="btn btn-ghost btn-sm" onClick={() => quote(c)}><FileText size={13} />{t('quote')}</button>}
+                  {c.quote && (showQuotes
+                    ? <Link className="btn btn-quiet btn-sm" href={`/quotes?open=${c.quote.id}`}><FileText size={13} />{c.quote.number} · {tq(c.quote.status)}</Link>
+                    : <span className="card-s">{c.quote.number} · {tq(c.quote.status)}</span>)}
+                  {showQuotes && canQuote && !c.quote && !c.amendmentId && c.status !== 'REJECTED' && <button className="btn btn-ghost btn-sm" onClick={() => quote(c)}><FileText size={13} />{t('quote')}</button>}
                   {canQuote && c.quote?.status === 'ACCEPTED' && !c.amendmentId && <button className="btn btn-primary btn-sm" onClick={() => setAmend(c)}><Plus size={13} />{t('toAmendment')}</button>}
                 </span>
               ) },
@@ -290,7 +296,8 @@ export function ResourcesTab({ p, canEdit, canLog, money, meId, onChanged }: { p
   const fmt = useFmt();
   const toast = useToast();
   const errText = useErrorText();
-  const { data: hours, mutate } = useSWR<HourRow[]>(`/hours?projectId=${p.id}`);
+  const { isVisible } = useModuleVisibility();
+  const { data: hours, mutate } = useSWR<HourRow[]>(isVisible('tasks') ? `/hours?projectId=${p.id}` : null);
   const [member, setMember] = useState<MemberRow | 'new' | null>(null);
   const [log, setLog] = useState<HourRow | 'new' | null>(null);
   const total = (hours ?? []).filter((h) => h.status !== 'REJECTED').reduce((a, h) => a + Number(h.hours), 0);
@@ -305,18 +312,18 @@ export function ResourcesTab({ p, canEdit, canLog, money, meId, onChanged }: { p
     <Stagger style={{ display: 'grid', gap: 18 }}>
       <Item>
         <div className="card card-pad">
-          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+          <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexWrap: 'wrap', gap: 8, marginBottom: 8 }}>
             <div className="card-t">{t('team')}</div>
             {canEdit && <button className="btn btn-quiet btn-sm" onClick={() => setMember('new')}><Plus size={14} />{t('addMember')}</button>}
           </div>
           {p.members.length === 0 ? <Empty text={tc('empty')} /> : p.members.map((m) => (
-            <div key={m.id} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '10px 0', borderBottom: '1px solid var(--line)', opacity: m.active ? 1 : 0.5 }}>
+            <div key={m.id} className={styles.member} style={{ opacity: m.active ? 1 : 0.5 }}>
               <span className="avatar">{m.name.split(' ').map((s) => s[0]).slice(0, 2).join('')}</span>
-              <span style={{ flex: 1, minWidth: 0 }}>
+              <span className={styles.memberName}>
                 <span style={{ display: 'block', fontWeight: 600, fontSize: 14 }}>{m.name}</span>
                 <span style={{ fontSize: 12.5, color: 'var(--muted)' }}>{m.projectRole === 'OTHER' && m.roleLabel ? m.roleLabel : tr(m.projectRole)}{m.active ? '' : ` · ${t('removed')}`}</span>
               </span>
-              <span style={{ width: 120, display: 'grid', gap: 4 }}>
+              <span className={styles.dedication}>
                 <span className="num" style={{ fontSize: 12, color: 'var(--muted)', textAlign: 'right' }}>{t('dedication')} {m.dedication}%</span>
                 <span className="kb-prob"><i style={{ transform: `scaleX(${m.dedication / 100})` }} /></span>
               </span>
@@ -328,16 +335,16 @@ export function ResourcesTab({ p, canEdit, canLog, money, meId, onChanged }: { p
           ))}
         </div>
       </Item>
-      <Item>
+      {isVisible('tasks') && <Item>
         <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: 12, marginBottom: 12, flexWrap: 'wrap' }}>
           <div>
             <div className="card-t">{t('hoursLog')}</div>
             <div className="sub num" style={{ fontSize: 12.5 }}>{t('hoursTotal', { h: total.toLocaleString(), a: approved.toLocaleString() })}</div>
           </div>
-          {canLog && <button className="btn btn-primary btn-sm" onClick={() => setLog('new')}><Plus size={14} />{t('logHours')}</button>}
+          {canLog && p.members.some((m) => m.id === meId && m.active) && <button className="btn btn-primary btn-sm" onClick={() => setLog('new')}><Plus size={14} />{t('logHours')}</button>}
         </div>
         {!hours ? <LoadingCards n={1} h={80} /> : (
-          <DataTable rows={hours} initialSort={{ key: 'date', dir: -1 }} onRow={(h) => (h.status !== 'APPROVED' && (canEdit || h.userId === meId) ? setLog(h) : undefined)}
+          <DataTable rows={hours} initialSort={{ key: 'date', dir: -1 }} onRow={canLog ? (h) => (h.status !== 'APPROVED' && (canEdit || h.userId === meId) ? setLog(h) : undefined) : undefined}
             cols={[
               { key: 'date', label: tc('date'), sort: (h) => h.date, render: (h) => <span className="num">{fmt.date(h.date)}</span> },
               { key: 'who', label: t('person'), sort: (h) => h.userName, render: (h) => h.userName },
@@ -345,7 +352,7 @@ export function ResourcesTab({ p, canEdit, canLog, money, meId, onChanged }: { p
               { key: 'h', label: t('hours'), align: 'r', sort: (h) => Number(h.hours), render: (h) => <span className="num" style={{ fontWeight: 600 }}>{Number(h.hours)}</span> },
               ...(money ? [{ key: 'cost', label: t('rate'), align: 'r' as const, hideSm: true, render: (h: HourRow) => <span className="num" style={{ color: 'var(--muted)' }}>{Number(h.rate ?? 0) > 0 ? fmt.compact(Number(h.rate) * Number(h.hours), p.currency) : '—'}</span> }] : []),
               { key: 'st', label: tc('status'), render: (h) => <Badge value={h.status === 'APPROVED' ? 'teal' : h.status === 'REJECTED' ? 'berry' : 'amber'} label={th(h.status)} /> },
-              ...(canEdit ? [{ key: 'act', label: '', render: (h: HourRow) => (
+              ...(canEdit && canLog ? [{ key: 'act', label: '', render: (h: HourRow) => (
                 <span style={{ display: 'inline-flex', gap: 4 }} onClick={(e) => e.stopPropagation()}>
                   {h.status === 'PENDING' && <><button className="btn btn-quiet btn-icon btn-sm" aria-label={t('approve')} title={t('approve')} onClick={() => act(h, 'approve')}><Check size={14} /></button>
                     <button className="btn btn-quiet btn-icon btn-sm" aria-label={t('reject')} title={t('reject')} onClick={() => act(h, 'reject')}><X size={14} /></button></>}
@@ -355,7 +362,7 @@ export function ResourcesTab({ p, canEdit, canLog, money, meId, onChanged }: { p
             ]} />
         )}
         {money && <p className="hint" style={{ marginTop: 10 }}>{t('hoursEstimate')}</p>}
-      </Item>
+      </Item>}
       <MemberForm p={p} value={member} onClose={() => setMember(null)} onDone={onChanged} />
       <HourForm p={p} value={log} money={money} canPickPerson={canEdit} meId={meId} onClose={() => setLog(null)} onDone={() => mutate()} />
     </Stagger>
@@ -456,8 +463,8 @@ export function RisksTab({ p, canEdit }: { p: ProjectDetail; canEdit: boolean })
       {!data ? <LoadingCards n={1} h={80} /> : (
         <DataTable rows={data} onRow={canEdit ? (r) => setForm(r) : undefined} initialSort={{ key: 'level', dir: -1 }}
           cols={[
-            { key: 'name', label: tc('name'), sort: (r) => r.name, render: (r) => <div><div style={{ fontWeight: 600 }}>{r.name}</div>{r.plan && <div style={{ fontSize: 12.5, color: 'var(--muted)', maxWidth: 420, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.plan}</div>}</div> },
-            { key: 'level', label: t('level'), sort: level, render: (r) => <span style={{ display: 'inline-flex', gap: 6 }}><Badge value={RISK_TONE[r.probability]} label={`${t('probability')}: ${tr(r.probability)}`} /><Badge value={RISK_TONE[r.impact]} label={`${t('impact')}: ${tr(r.impact)}`} /></span> },
+            { key: 'name', label: tc('name'), sort: (r) => r.name, render: (r) => <div><div style={{ fontWeight: 600 }}>{r.name}</div>{r.plan && <div className={styles.riskPlan}>{r.plan}</div>}</div> },
+            { key: 'level', label: t('level'), sort: level, render: (r) => <span style={{ display: 'inline-flex', gap: 6, flexWrap: 'wrap', justifyContent: 'flex-end' }}><Badge value={RISK_TONE[r.probability]} label={`${t('probability')}: ${tr(r.probability)}`} /><Badge value={RISK_TONE[r.impact]} label={`${t('impact')}: ${tr(r.impact)}`} /></span> },
             { key: 'owner', label: t('owner'), hideSm: true, render: (r) => r.ownerName ?? '—' },
             { key: 'review', label: t('review'), sort: (r) => r.reviewDate ?? '9999', render: (r) => <span className="num">{fmt.date(r.reviewDate)}</span> },
             { key: 'status', label: tc('status'), sort: (r) => r.status, render: (r) => <Badge value={r.status === 'CLOSED' ? 'plain' : r.status === 'MITIGATING' ? 'amber' : 'berry'} label={ts(r.status)} /> },
@@ -528,7 +535,7 @@ export function ProfitabilityTab({ p }: { p: ProjectDetail }) {
         <Item><KpiCard main label={t('planned')} value={<span className="num" style={{ color: planned < 0 ? 'var(--berry)' : undefined }}>{fmt.compact(planned, p.currency)}</span>} note={`${t('plannedHint')}${marginPct !== null ? ` · ${t('margin')} ${marginPct}%` : ''}`} /></Item>
         <Item><KpiCard label={t('netCash')} value={<span className="num" style={{ color: n(m.cash) < 0 ? 'var(--berry)' : undefined }}>{fmt.compact(m.cash, p.currency)}</span>} note={t('cashNote')} /></Item>
         <Item><KpiCard label={t('paidCosts')} value={<span className="num">{fmt.compact(m.paidOut, p.currency)}</span>} note={t('budgetNote', { v: fmt.compact(m.costBudget, p.currency) })} /></Item>
-        <Item><KpiCard label={t('budgetAvail')} value={<span className="num" style={{ color: avail < 0 ? 'var(--berry)' : undefined }}>{fmt.compact(avail, p.currency)}</span>} note={`${t('committed')}: ${fmt.compact(m.committed ?? 0, p.currency)}`} /></Item>
+        <Item><KpiCard label={t('budgetAvail')} value={<span className="num" style={{ color: avail < 0 ? 'var(--berry)' : undefined }}>{fmt.compact(avail, p.currency)}</span>} note={<>{t('committed')}: <span className="forecast-value">{fmt.compact(m.committed ?? 0, p.currency)}</span></>} /></Item>
       </div>
       <Item><p className="hint" style={{ margin: 0 }}>{t('notAccounting')}</p></Item>
     </Stagger>

@@ -16,11 +16,11 @@ const MODULES = {
   all: '',
   clients: 'client,contact',
   contracts: 'contract',
-  projects: 'project,document',
+  projects: 'project,document,documentFolder',
   billing: 'instalment,bill',
   payments: 'payment',
   costs: 'expense,teamMember',
-  settings: 'user,company,settings',
+  settings: 'user,role,company,settings',
 } as const;
 type Module = keyof typeof MODULES;
 
@@ -67,7 +67,7 @@ export default function Audit() {
         </div>
         {error ? <div style={{ padding: 16 }}><ErrorState onRetry={() => mutate()} /></div> : !data ? <div style={{ padding: 16 }}><LoadingCards n={3} h={52} /></div> : rows.length === 0 ? <Empty text={tc('empty')} /> : (
           <div style={{ overflowX: 'auto' }}>
-            <table className="tbl">
+            <table className="tbl stack">
               <thead>
                 <tr>
                   <th>{t('when')}</th>
@@ -81,12 +81,12 @@ export default function Audit() {
               <tbody>
                 {rows.map((r) => (
                   <tr key={r.id}>
-                    <td className="num" style={{ whiteSpace: 'nowrap', color: 'var(--muted)', fontSize: 12.5 }}>{fmt.dateTime(r.at)}</td>
-                    {mixed && <td><span className={r.companyId ? 'co-tag' : 'perm'} style={{ margin: 0 }}>{company(r.companyId)}</span></td>}
-                    <td style={{ fontWeight: 550, whiteSpace: 'nowrap' }}>{r.userName ?? '—'}</td>
-                    <td style={{ color: 'var(--muted)', whiteSpace: 'nowrap' }}>{entity(r.entity)}</td>
-                    <td style={{ whiteSpace: 'nowrap' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><i style={{ width: 7, height: 7, borderRadius: 9, background: tone(r.action) }} />{action(r.action)}</span></td>
-                    <td style={{ maxWidth: 420, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.summary ?? ''}>{r.summary ?? '—'}</td>
+                    <td data-l={t('when')} className="num" style={{ whiteSpace: 'nowrap', color: 'var(--muted)', fontSize: 12.5 }}>{fmt.dateTime(r.at)}</td>
+                    {mixed && <td data-l={t('company')}><span className={r.companyId ? 'co-tag' : 'perm'} style={{ margin: 0 }}>{company(r.companyId)}</span></td>}
+                    <td data-l={t('who')} style={{ fontWeight: 550, whiteSpace: 'nowrap' }}>{r.userName ?? '—'}</td>
+                    <td data-l={t('module')} style={{ color: 'var(--muted)', whiteSpace: 'nowrap' }}>{entity(r.entity)}</td>
+                    <td data-l={t('what')} style={{ whiteSpace: 'nowrap' }}><span style={{ display: 'inline-flex', alignItems: 'center', gap: 8 }}><i style={{ width: 7, height: 7, borderRadius: 9, background: tone(r.action) }} />{action(r.action)}</span></td>
+                    <td data-l={t('detail')} className="audit-summary" style={{ maxWidth: 420, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }} title={r.summary ?? ''}>{r.summary ?? '—'}</td>
                   </tr>
                 ))}
               </tbody>

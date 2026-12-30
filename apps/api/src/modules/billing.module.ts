@@ -7,11 +7,11 @@ import { and, desc, eq, inArray, ne } from 'drizzle-orm';
 import { z } from 'zod';
 import PDFDocument from 'pdfkit';
 import {
-  BILL_ACTION_FLOW, D, billActions, billCollection, checkBill, checkBillAction, checkBillDraft, checkBillEdit, checkBillNumber, checkCommitment, checkInstalment,
+  BILL_ACTION_FLOW, D, billActions, billCollection, canView, canWrite, checkBill, checkBillAction, checkBillDraft, checkBillEdit, checkBillNumber, checkCommitment, checkInstalment,
   commitmentState, credits, balance as instBalance, formatMoney, issueDates, nextBillNumber, type BillAction, type BillStatus, type CompanyScope, type Locale,
 } from '@lupa/core';
 import { billSupports, bills, clients, commitments, orders, companies, contracts, deliverables, documentVersions, documents, instalments, payments, projects, users } from '../db/schema.js';
-import { Area, AuditService, InScope, type AuthUser, type Db, fail, inScope, notFound, todayBogota } from '../common/common.js';
+import { Area, AuditService, InScope, type AuthUser, type Db, RuleException, fail, inScope, notFound, todayBogota } from '../common/common.js';
 import { DayStr, LedgerService, Money, MoneyOpt, patchOf } from '../common/ledger.js';
 import { amountInWords } from '../common/words.js';
 import { billReserved, withSettlement } from '../common/orders.js';
@@ -20,8 +20,8 @@ import { PDF_MAX, checkPdf, storeVersion, uploadDir, type UploadedFileLike } fro
 const InstalmentIn = z.object({
   name: z.string().trim().min(2).max(120),
   amount: Money,
-  issueDate: DayStr,
-  dueDate: DayStr,
+  issueDate: DayStr.nullable(),
+  dueDate: DayStr.nullable(),
   status: z.enum(['PLANNED', 'ISSUED', 'CANCELLED']).optional(),
 });
 
@@ -175,7 +175,8 @@ export class BillingController {
     const live = b.status !== 'DRAFT' && b.status !== 'CANCELLED';
     const bal = live ? instBalance(i, pays, cutoff) : D(b.amount);
     const dueDate = b.dueDate ?? i.dueDate;
-    const versions = sup.filter((x) => x.s.documentId && x.version).length
+    const viewFiles = canView(u, 'documents') && canView(u, 'projects');
+    const versions = viewFiles && sup.filter((x) => x.s.documentId && x.version).length
       ? await this.db.select({ documentId: documentVersions.documentId, version: documentVersions.version, fileName: documentVersions.fileName, size: documentVersions.size, uploadedAt: documentVersions.uploadedAt })
         .from(documentVersions).where(inArray(documentVersions.documentId, sup.map((x) => x.s.documentId).filter((x): x is string => !!x)))
       : [];
@@ -184,13 +185,14 @@ export class BillingController {
       paid: live ? credits(i, pays, cutoff).toFixed(2) : '0.00', balance: bal.toFixed(2), collection: billCollection(b.status, bal.toFixed(2), dueDate, cutoff),
       actions: billActions(b.status),
       supports: sup.map(({ s, docName, version }) => {
+        if (!viewFiles) return { ...s, documentId: null, docName: null, version: 0, fileName: null, size: null, uploadedAt: null };
         const v = versions.find((x) => x.documentId === s.documentId && x.version === version);
         return { ...s, docName, version: version ?? 0, fileName: v?.fileName ?? null, size: v?.size ?? null, uploadedAt: v?.uploadedAt ?? null };
       }),
-      payments: pays.filter((x) => x.direction === 'IN'),
+      payments: canView(u, 'payments') ? pays.filter((x) => x.direction === 'IN') : [],
       commitments: coms.map(({ c, ownerName }) => ({ ...c, ownerName, state: commitmentState(c, cutoff) })),
-      deliverables: dels,
-      orders: await withSettlement(this.db, await this.db.select().from(orders).where(eq(orders.billId, id))),
+      deliverables: canView(u, 'projects') ? dels : [],
+      orders: canView(u, 'orders') ? await withSettlement(this.db, await this.db.select().from(orders).where(eq(orders.billId, id))) : [],
       reserved: await billReserved(this.db, id),
     };
   }
@@ -207,8 +209,9 @@ export class BillingController {
     const existing = await this.db.select().from(bills).where(eq(bills.instalmentId, i.id));
     fail(checkBill({ instalmentId: i.id, amount }, i, existing));
     const issueDate = b.issueDate ?? todayBogota();
-    const dueDate = b.dueDate ?? i.dueDate;
-    fail(checkBillDraft({ taxBase, vat, amount, issueDate, dueDate: dueDate < issueDate ? issueDate : dueDate }));
+    const dueDate = b.dueDate ?? (i.dueDate && i.dueDate < issueDate ? issueDate : i.dueDate);
+    if (!dueDate || (!i.issueDate && !b.issueDate)) throw new RuleException('instalmentDatesRequired');
+    fail(checkBillDraft({ taxBase, vat, amount, issueDate, dueDate }));
     // Numbered with the issuing company's prefix: CC-PGN-004, NX-ANA-001…
     const [co] = await this.db.select({ prefix: companies.billPrefix }).from(companies).where(eq(companies.id, p.companyId));
     const used = await this.companyNumbers(p.companyId);
@@ -216,7 +219,7 @@ export class BillingController {
     fail(checkBillNumber(number, used));
     const bill = await this.db.transaction(async (tx) => {
       const [created] = await tx.insert(bills).values({
-        projectId: p.id, instalmentId: i.id, number, amount, taxBase, vat, issueDate, dueDate: dueDate < issueDate ? issueDate : dueDate,
+        projectId: p.id, instalmentId: i.id, number, amount, taxBase, vat, issueDate, dueDate,
         docType: b.docType ?? 'BILL', concept: b.concept ?? i.name, notes: b.notes ?? null, status: 'DRAFT',
       }).returning();
       await tx.insert(billSupports).values(DEFAULT_SUPPORTS.map((kind) => ({ billId: created.id, kind })));
@@ -297,6 +300,7 @@ export class BillingController {
   @Post('bills/:id/supports/:sid/file')
   @UseInterceptors(FileInterceptor('file', { limits: { fileSize: PDF_MAX } }))
   async uploadSupport(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Param('sid') sid: string, @UploadedFile() file?: UploadedFileLike) {
+    if (!canWrite(u, 'documents') || !canView(u, 'projects')) fail('forbidden');
     const { b, p } = await this.bill(u, scope, id);
     checkPdf(file);
     const [s] = await this.db.select().from(billSupports).where(and(eq(billSupports.id, sid), eq(billSupports.billId, id)));
@@ -315,6 +319,7 @@ export class BillingController {
   @Delete('bills/:id/supports/:sid/file')
   @HttpCode(204)
   async removeSupport(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Param('id') id: string, @Param('sid') sid: string) {
+    if (!canWrite(u, 'documents') || !canView(u, 'projects')) fail('forbidden');
     const { b, p } = await this.bill(u, scope, id);
     const [s] = await this.db.update(billSupports).set({ documentId: null, done: false }).where(and(eq(billSupports.id, sid), eq(billSupports.billId, id))).returning();
     if (!s) throw notFound();
@@ -406,7 +411,8 @@ const L = {
   en: { draft: 'DRAFT · Not a valid electronic invoice', einvoice: 'Electronic invoice reference', base: 'Pre-VAT base', vat: 'VAT', title: 'COLLECTION INVOICE', no: 'No.', city: 'City and date', owes: 'OWES', sum: 'THE SUM OF', concept: 'For', contract: 'Contract', instalment: 'Instalment', due: 'Due date', project: 'Project', total: 'Total due', sign: 'Signature', bank: 'Payment details', nit: 'Tax ID', footer: 'Generated by Lupa' },
 };
 
-function fmtDate(d: string, l: Locale) {
+function fmtDate(d: string | null, l: Locale) {
+  if (!d) return '—';
   const [y, m, day] = d.split('-').map(Number);
   return new Intl.DateTimeFormat(l === 'en' ? 'en-US' : 'es-CO', { day: 'numeric', month: 'long', year: 'numeric', timeZone: 'UTC' }).format(new Date(Date.UTC(y, m - 1, day)));
 }

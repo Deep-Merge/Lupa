@@ -105,7 +105,7 @@ export function Providers({ children }: { children: ReactNode }) {
     write('lupa-company', id);
     setCompanyIdState(id);
     setClientIdState('');
-    swrMutate((key) => typeof key === 'string' && !key.startsWith('/auth/') && key !== '/companies', undefined, { revalidate: true });
+    swrMutate((key) => typeof key === 'string' && !key.startsWith('/auth/') && key !== '/companies' && key !== '/settings', undefined, { revalidate: true });
   }, []);
 
   const prefs = useMemo<Prefs>(() => ({

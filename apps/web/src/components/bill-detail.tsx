@@ -1,11 +1,11 @@
 'use client';
 
 import { useEffect, useRef, useState } from 'react';
-import Link from 'next/link';
+import { ModuleLink } from '@/components/module-link';
 import useSWR from 'swr';
 import { useTranslations } from 'next-intl';
 import { Banknote, CheckCircle2, Download, ExternalLink, Eye, FilePlus2, FileText, HandCoins, Lock, Pencil, Printer, RefreshCw, Trash2, Upload } from 'lucide-react';
-import { checkBillDraft, checkCommitment, nextBillNumber, splitVat, type BillAction, type Currency } from '@lupa/core';
+import { canView, canWrite, checkBillDraft, checkCommitment, nextBillNumber, splitVat, type BillAction, type Currency } from '@lupa/core';
 import { api, withCompany } from '@/lib/api';
 import { cleanMoney, useForm } from '@/lib/form';
 import { todayBogota, useErrorText, useFmt, usePrefs, useToast } from '@/lib/providers';
@@ -15,7 +15,10 @@ import { OrderBadge } from './orders';
 import { PaymentActions } from './payment-actions';
 import { Badge, BillBadge, Dialog, Drawer, Field, FormError, Grid, PaymentBadge, Segmented, Skeleton } from './ui';
 import { DateInput } from './date-input';
+import { useModuleVisibility } from '@/lib/modules';
+import { useMe } from './shell';
 import { useCompanies } from './company';
+import finance from './finance.module.css';
 
 const STEPS = ['PLANNED', 'DRAFT', 'ISSUED', 'FILED', 'ACCEPTED'] as const;
 export const COLLECTION_TONE = { PAID: 'teal', OVERDUE: 'berry', CURRENT: 'blue' } as const;
@@ -27,7 +30,7 @@ export function BillFlow({ status }: { status: BillStatus | 'PLANNED' }) {
   const tb = useTranslations('billing');
   const at = status === 'OBSERVED' ? 3 : status === 'CANCELLED' ? -1 : STEPS.indexOf(status as (typeof STEPS)[number]);
   return (
-    <div className="bflow" aria-label={tb('flowT')}>
+    <div className={`bflow ${finance.progress}`} aria-label={tb('flowT')}>
       {STEPS.map((s, i) => {
         const cls = status === 'OBSERVED' && i === 3 ? 'warn now' : i < at ? 'done' : i === at ? 'now' : '';
         return (
@@ -87,6 +90,10 @@ export function BillDialog({ id, onClose, onChanged, canBill, canPay, canCollect
   const term = companies?.find((x) => x.id === b?.project.companyId)?.paymentTermDays ?? 30;
   const live = !!b && b.status !== 'DRAFT' && b.status !== 'CANCELLED';
   const pdf = (lang: 'es' | 'en') => withCompany(`/api/bills/${b!.id}/pdf?lang=${lang}`);
+  const me = useMe();
+  const { isVisible } = useModuleVisibility();
+  const viewDocs = !!me && canView(me.user, 'documents') && canView(me.user, 'projects');
+  const editDocs = viewDocs && canBill && canWrite(me.user, 'documents');
   const docUrl = (docId: string, v: number) => withCompany(`/api/documents/${docId}/versions/${v}`);
 
   const upload = async (file: File) => {
@@ -153,7 +160,7 @@ export function BillDialog({ id, onClose, onChanged, canBill, canPay, canCollect
                 {b.deliverables.length === 0 ? <p className="hint" style={{ margin: 0 }}>{t('noDeliverables')}</p> : (
                   <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
                     {b.deliverables.map((d) => (
-                      <span key={d.id} className="badge plain" style={{ gap: 6 }}>
+                      <span key={d.id} className={`badge plain ${finance.deliverable}`} style={{ gap: 6 }}>
                         {d.status === 'ACCEPTED' ? <CheckCircle2 size={13} color="var(--green)" /> : null}{d.name} · {tds(d.status)}
                       </span>
                     ))}
@@ -164,7 +171,7 @@ export function BillDialog({ id, onClose, onChanged, canBill, canPay, canCollect
             )}
 
             <section>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
+              <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
                 <span className="card-t">{t('supports')}</span>
                 <span className="sub num" style={{ fontSize: 12.5 }}>{t('supportsDone', { done: b.supports.filter((s) => s.done).length, total: b.supports.length })}</span>
               </div>
@@ -172,67 +179,67 @@ export function BillDialog({ id, onClose, onChanged, canBill, canPay, canCollect
               {b.supports.map((s) => {
                 const has = !!s.documentId && s.version > 0;
                 return (
-                  <div key={s.id} className={`sup-row ${s.done ? 'on' : ''}`}>
+                  <div key={s.id} className={`sup-row ${finance.entry} ${s.done ? 'on' : ''}`}>
                     <button type="button" className="sup-ico plain-btn" disabled={!canBill || has || b.status === 'CANCELLED'} aria-pressed={s.done} title={tsp(s.kind)} onClick={() => toggle(s.id, !s.done)}>
                       {s.done ? <CheckCircle2 size={16} /> : <FileText size={16} />}
                     </button>
-                    <span style={{ flex: 1, minWidth: 0 }}>
+                    <span className={finance.copy}>
                       <span style={{ display: 'block', fontWeight: 600, fontSize: 13.5 }}>{tsp(s.kind)}</span>
-                      <span className="sub" style={{ fontSize: 12, display: 'block', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>
+                      <span className={`sub ${finance.fileName}`}>
                         {has ? `${s.fileName ?? ''} · v${s.version}${s.size ? ` · ${(s.size / 1024 / 1024).toFixed(1)} MB` : ''}` : t('pdfHint')}
                       </span>
                     </span>
-                    {has && <button className="btn btn-quiet btn-icon btn-sm" title={t('view')} aria-label={t('view')} onClick={() => setView({ src: docUrl(s.documentId!, s.version), title: `${b.number} · ${tsp(s.kind)}` })}><Eye size={14} /></button>}
-                    {has && <a className="btn btn-quiet btn-icon btn-sm" title={tc('download')} aria-label={tc('download')} href={docUrl(s.documentId!, s.version)} download><Download size={14} /></a>}
-                    {canBill && b.status !== 'CANCELLED' && (
+                    {has && viewDocs && <button className="btn btn-quiet btn-icon btn-sm" title={t('view')} aria-label={t('view')} onClick={() => setView({ src: docUrl(s.documentId!, s.version), title: `${b.number} · ${tsp(s.kind)}` })}><Eye size={14} /></button>}
+                    {has && viewDocs && <a className="btn btn-quiet btn-icon btn-sm" title={tc('download')} aria-label={tc('download')} href={docUrl(s.documentId!, s.version)} download><Download size={14} /></a>}
+                    {editDocs && b.status !== 'CANCELLED' && (
                       <button className="btn btn-ghost btn-sm" disabled={busy === s.id} onClick={() => { setTarget(s.id); fileRef.current?.click(); }}>
                         {has ? <><RefreshCw size={13} />{t('replace')}</> : <><Upload size={13} />{t('upload')}</>}
                       </button>
                     )}
-                    {canBill && has && b.status !== 'CANCELLED' && <button className="btn btn-quiet btn-icon btn-sm" title={t('remove')} aria-label={t('remove')} disabled={busy === s.id} onClick={() => detach(s.id)}><Trash2 size={14} /></button>}
+                    {editDocs && has && b.status !== 'CANCELLED' && <button className="btn btn-quiet btn-icon btn-sm" title={t('remove')} aria-label={t('remove')} disabled={busy === s.id} onClick={() => detach(s.id)}><Trash2 size={14} /></button>}
                   </div>
                 );
               })}
             </section>
 
-            <section>
+            {isVisible('payments') && <section>
               <div className="card-t" style={{ marginBottom: 8 }}>{t('paymentsT')}</div>
               {b.payments.length === 0 ? <p className="hint" style={{ margin: 0 }}>{t('noPayments')}</p> : (
                 <div className="tbl-wrap thin">
-                  <table className="tbl">
+                  <table className="tbl stack">
                     <thead><tr><th>{tc('date')}</th><th>{tp('reference')}</th><th className="r">{tp('amountReceived')}</th><th className="r">{tp('kpiWithholdings')}</th><th className="r">{tp('gross')}</th><th>{tc('status')}</th>{canPay && <th />}</tr></thead>
                     <tbody>
                       {b.payments.map((p) => (
                         <tr key={p.id} style={{ opacity: p.status === 'REVERSED' ? 0.6 : 1 }}>
-                          <td className="num">{fmt.date(p.date)}</td>
-                          <td className="num">{p.reference}</td>
-                          <td className="r num">{fmt.money(p.amount, c)}</td>
-                          <td className="r num" style={{ color: 'var(--muted)' }}>{Number(p.withholding) > 0 ? fmt.money(p.withholding, c) : '—'}</td>
-                          <td className="r num" style={{ fontWeight: 600 }}>{fmt.money(Number(p.amount) + Number(p.withholding), c)}</td>
-                          <td><PaymentBadge status={p.status} /></td>
-                          {canPay && <td className="r"><PaymentActions p={p} onDone={refresh} /></td>}
+                          <td data-l={tc('date')} className="num">{fmt.date(p.date)}</td>
+                          <td data-l={tp('reference')}><span className="num">{p.reference}</span></td>
+                          <td data-l={tp('amountReceived')} className="r num">{fmt.money(p.amount, c)}</td>
+                          <td data-l={tp('kpiWithholdings')} className="r num" style={{ color: 'var(--muted)' }}>{Number(p.withholding) > 0 ? fmt.money(p.withholding, c) : '—'}</td>
+                          <td data-l={tp('gross')} className="r num" style={{ fontWeight: 600 }}>{fmt.money(Number(p.amount) + Number(p.withholding), c)}</td>
+                          <td data-l={tc('status')}><PaymentBadge status={p.status} /></td>
+                          {canPay && <td data-l="" className="r"><PaymentActions p={p} onDone={refresh} /></td>}
                         </tr>
                       ))}
                     </tbody>
                   </table>
                 </div>
               )}
-            </section>
+            </section>}
 
-            {!!b.orders?.length && (
+            {isVisible('orders') && !!b.orders?.length && (
               <section>
-                <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
+                <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, justifyContent: 'space-between', alignItems: 'baseline', marginBottom: 8 }}>
                   <span className="card-t">{t('ordersT')}</span>
                   {Number(b.reserved ?? 0) > 0 && <span className="sub num" style={{ fontSize: 12.5 }}>{t('reserved', { amount: fmt.money(b.reserved!, c) })}</span>}
                 </div>
                 {b.orders.map((o) => (
-                  <Link key={o.id} href={`/orders?type=INCOME&open=${o.id}`} className="sup-row plain" style={{ textDecoration: 'none', color: 'inherit' }}>
-                    <span style={{ flex: 1, minWidth: 0 }}>
+                  <ModuleLink block staticClassName={`sup-row ${finance.entry}`} key={o.id} href={`/orders?type=INCOME&open=${o.id}`} className={`sup-row plain ${finance.entry}`} style={{ textDecoration: 'none', color: 'inherit' }}>
+                    <span className={finance.copy}>
                       <span style={{ display: 'block', fontWeight: 600, fontSize: 13.5 }}><span className="num">{o.number}</span> · {o.concept}</span>
                       <span className="sub num" style={{ fontSize: 12.5 }}>{fmt.money(o.amount, c)} · {t('balance')} {fmt.money(o.balance, c)}{o.scheduledDate ? ` · ${fmt.date(o.scheduledDate)}` : ''}</span>
                     </span>
                     <OrderBadge state={o.state} />
-                  </Link>
+                  </ModuleLink>
                 ))}
               </section>
             )}
@@ -241,8 +248,8 @@ export function BillDialog({ id, onClose, onChanged, canBill, canPay, canCollect
               <section>
                 <div className="card-t" style={{ marginBottom: 8 }}>{t('commitments')}</div>
                 {b.commitments.length === 0 ? <p className="hint" style={{ margin: 0 }}>{tr('noCommitments')}</p> : b.commitments.map((x) => (
-                  <button key={x.id} type="button" className="sup-row plain-btn" style={{ width: '100%', textAlign: 'left' }} disabled={!canCollect || x.status === 'KEPT' || x.status === 'CANCELLED'} onClick={() => setCommit(x)}>
-                    <span style={{ flex: 1, minWidth: 0 }}>
+                  <button key={x.id} type="button" className={`sup-row plain-btn ${finance.entry}`} style={{ width: '100%', textAlign: 'left' }} disabled={!canCollect || x.status === 'KEPT' || x.status === 'CANCELLED'} onClick={() => setCommit(x)}>
+                    <span className={finance.copy}>
                       <span style={{ display: 'block', fontWeight: 600, fontSize: 13.5 }} className="num">{fmt.money(x.amount, c)} · {fmt.date(x.promisedDate)}</span>
                       <span className="sub" style={{ fontSize: 12.5 }}>{tr('contactDate')} {fmt.date(x.contactDate)}{x.ownerName ? ` · ${x.ownerName}` : ''}{x.notes ? ` · ${x.notes}` : ''}</span>
                     </span>
@@ -304,7 +311,7 @@ function ActionAsk({ bill, action, term, onClose, onDone }: { bill: BillDetail; 
 /* ───────── New bill / edit draft ───────── */
 
 export type BillFormValue =
-  | { mode: 'new'; instalment: { id: string; name: string; amount: string; issueDate: string; dueDate: string }; project: { code: string; companyId: string | null | undefined }; currency: Currency }
+  | { mode: 'new'; instalment: { id: string; name: string; amount: string; issueDate: string | null; dueDate: string | null }; project: { code: string; companyId: string | null | undefined }; currency: Currency }
   | { mode: 'edit'; bill: BillDetail };
 
 export function BillForm({ value, onClose, onDone }: { value: BillFormValue | null; onClose(): void; onDone(b: BillRow): void }) {
@@ -321,7 +328,7 @@ export function BillForm({ value, onClose, onDone }: { value: BillFormValue | nu
   const prefix = companies?.find((x) => x.id === companyId)?.billPrefix ?? 'CC';
   const blank = () => ({
     docType: (edit?.docType ?? 'BILL') as BillDocType, number: edit?.number ?? '',
-    issueDate: edit?.issueDate ?? todayBogota(), dueDate: edit?.dueDate ?? inst?.dueDate ?? todayBogota(),
+    issueDate: edit?.issueDate ?? (inst?.issueDate ? todayBogota() : ''), dueDate: edit?.dueDate ?? inst?.dueDate ?? '',
     taxBase: (edit?.taxBase ?? inst?.amount ?? '').replace(/\.00$/, ''), vat: (edit?.vat ?? '0').replace(/\.00$/, ''),
     concept: edit?.concept ?? inst?.name ?? '', notes: edit?.notes ?? '',
   });
@@ -331,11 +338,11 @@ export function BillForm({ value, onClose, onDone }: { value: BillFormValue | nu
   const base = v.taxBase ? cleanMoney(v.taxBase, currency) : '0';
   const vat = v.vat ? cleanMoney(v.vat, currency) : '0';
   const amount = (Number(base) + Number(vat)).toFixed(2);
-  const rule = checkBillDraft({ taxBase: base, vat, amount, issueDate: v.issueDate, dueDate: v.dueDate }) ?? (inst && Number(amount) > Number(inst.amount) ? 'billExceedsInstalment' : null);
+  const rule = !v.issueDate || !v.dueDate ? 'instalmentDatesRequired' : checkBillDraft({ taxBase: base, vat, amount, issueDate: v.issueDate, dueDate: v.dueDate }) ?? (inst && Number(amount) > Number(inst.amount) ? 'billExceedsInstalment' : null);
   const example = value?.mode === 'new' ? nextBillNumber(prefix, value.project.code, []) : '';
   return (
     <Drawer open={!!value} onClose={onClose} title={edit ? t('edit') : t('create')} sub={inst ? `${inst.name} · ${fmt.money(inst.amount, currency)}` : undefined} width={620}
-      footer={<><button className="btn btn-ghost" onClick={onClose}>{tc('cancel')}</button><button form="billf" className="btn btn-primary" disabled={f.busy}>{f.busy ? tc('saving') : tc('save')}</button></>}>
+      footer={<><button className="btn btn-ghost" onClick={onClose}>{tc('cancel')}</button><button form="billf" className="btn btn-primary" disabled={f.busy || !v.issueDate || !v.dueDate}>{f.busy ? tc('saving') : tc('save')}</button></>}>
       <form id="billf" style={{ display: 'grid', gap: 18 }} onSubmit={async (e) => {
         e.preventDefault();
         const body = { docType: v.docType, issueDate: v.issueDate, dueDate: v.dueDate, taxBase: base, vat, concept: v.concept || null, notes: v.notes || null, ...(v.number.trim() ? { number: v.number.trim() } : {}) };
@@ -352,8 +359,8 @@ export function BillForm({ value, onClose, onDone }: { value: BillFormValue | nu
           <Field label={t('concept')} optional><input className="input" value={v.concept} onChange={(e) => f.set('concept', e.target.value)} /></Field>
         </Grid>
         <Grid>
-          <Field label={t('issue')} error={f.errors.issueDate}><DateInput required value={v.issueDate} onChange={(e) => f.set('issueDate', e.target.value)} /></Field>
-          <Field label={t('due')} error={f.errors.dueDate}><DateInput required min={v.issueDate} value={v.dueDate} onChange={(e) => f.set('dueDate', e.target.value)} /></Field>
+          <Field label={t('issue')} error={f.errors.issueDate}><DateInput required aria-label={t('issue')} value={v.issueDate} onChange={(e) => f.set('issueDate', e.target.value)} /></Field>
+          <Field label={t('due')} error={f.errors.dueDate}><DateInput required aria-label={t('due')} min={v.issueDate || undefined} value={v.dueDate} onChange={(e) => f.set('dueDate', e.target.value)} /></Field>
         </Grid>
         <Grid>
           <Field label={t('taxBase')} error={f.errors.taxBase}><MoneyInput currency={currency} value={v.taxBase} onChange={(x) => f.set('taxBase', x)} /></Field>
@@ -413,4 +420,3 @@ export function CommitmentForm({ bill, value, onClose, onDone }: { bill: { id: s
     </Dialog>
   );
 }
-

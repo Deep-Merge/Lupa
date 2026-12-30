@@ -34,7 +34,7 @@ export default function Support() {
   const me = useMe();
   const sp = useSearchParams();
   const { cutoff } = usePrefs();
-  const can = !!me && canWrite(me.user.role, 'support');
+  const can = !!me && canWrite(me.user, 'support');
   const { data, error, mutate } = useSWR<TicketRow[]>(`/tickets${qs({ cutoff })}`);
   const [tab, setTab] = useState<Tab>('ALL');
   const [form, setForm] = useState<TicketRow | 'new' | null>(() => null);
@@ -68,14 +68,14 @@ export default function Support() {
               cols={[
                 { key: 'n', label: t('number'), width: 90, sort: (x) => x.number, render: (x) => <span className="num" style={{ fontWeight: 600 }}>{x.number}</span> },
                 { key: 's', label: t('subject'), render: (x) => (
-                  <div><div style={{ fontWeight: 550 }}>{x.subject}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}><CompanyTag id={x.companyId} />{x.projectName} · {tt(x.type)}</div></div>
+                  <div className="cell-summary"><div style={{ fontWeight: 550 }}>{x.subject}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}><CompanyTag id={x.companyId} />{x.projectName} · {tt(x.type)}</div></div>
                 ) },
                 { key: 'p', label: t('priority'), hideSm: true, sort: (x) => PRIOS.indexOf(x.priority), render: (x) => <Badge value={x.priority === 'CRITICAL' ? 'berry' : x.priority === 'HIGH' ? 'amber' : 'plain'} label={tp(x.priority)} /> },
                 { key: 'o', label: t('owner'), hideSm: true, sort: (x) => x.ownerName ?? '', render: (x) => x.ownerName ?? '—' },
                 { key: 'sla', label: t('sla'), hideSm: true, render: (x) => <span className="num" style={{ color: 'var(--muted)' }}>{x.slaResponseHours} h / {x.slaResolutionHours} h</span> },
                 { key: 'opened', label: t('openedAt'), hideSm: true, sort: (x) => x.openedAt, render: (x) => <span className="num">{fmt.date(x.openedAt)}</span> },
                 { key: 'target', label: t('targetDate'), sort: (x) => x.targetDate ?? '', render: (x) => <span className="num" style={{ color: x.overdue ? 'var(--berry)' : undefined, fontWeight: x.overdue ? 600 : undefined }}>{fmt.date(x.targetDate)}</span> },
-                { key: 'st', label: tc('status'), sort: (x) => STATUSES.indexOf(x.status), render: (x) => <span style={{ display: 'inline-flex', gap: 6 }}><Badge value={TONE[x.status]} label={ts(x.status)} />{x.overdue && <Badge value="berry" label={t('late')} />}</span> },
+                { key: 'st', label: tc('status'), sort: (x) => STATUSES.indexOf(x.status), render: (x) => <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 6 }}><Badge value={TONE[x.status]} label={ts(x.status)} />{x.overdue && <Badge value="berry" label={t('late')} />}</span> },
               ]} />
             <p className="hint" style={{ marginTop: 12 }}>{t('slaNote')}</p>
           </Item>
@@ -124,7 +124,7 @@ function TicketForm({ value, can, onClose, onDone }: { value: TicketRow | 'new' 
         const ok = await f.submit(() => api(edit ? `/tickets/${edit.id}` : '/tickets', { method: edit ? 'PATCH' : 'POST', body: edit ? body : { ...body, projectId: v.projectId } }), edit ? tc('saved') : tc('created'));
         if (ok) { onDone(); onClose(); }
       }}>
-        <fieldset disabled={ro} style={{ display: 'grid', gap: 16, border: 0, padding: 0, margin: 0 }}>
+        <fieldset disabled={ro} style={{ display: 'grid', gap: 16, border: 0, padding: 0, margin: 0, minWidth: 0 }}>
           {!edit && <ProjectPicker value={v.projectId} onChange={(id) => { f.set('projectId', id); f.set('ownerId', ''); }} error={f.errors.projectId} />}
           <Field label={t('subject')} error={f.errors.subject}><input className="input" required minLength={3} value={v.subject} onChange={(e) => f.set('subject', e.target.value)} /></Field>
           <div className="grid-3">

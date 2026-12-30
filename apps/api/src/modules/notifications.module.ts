@@ -6,8 +6,8 @@ import { Cron } from '@nestjs/schedule';
 import { Mailer, html } from '@nestjs/mail';
 import { and, asc, eq, inArray } from 'drizzle-orm';
 import { z } from 'zod';
-import { ALERT_EVENTS, checkAlertRule, formatMoney, type CompanyScope, type Locale } from '@lupa/core';
-import { alertRules, notificationReads, users } from '../db/schema.js';
+import { ALERT_EVENTS, checkAlertRule, effectiveAccess, formatMoney, type CompanyScope, type Locale } from '@lupa/core';
+import { alertRules, notificationReads, settings, users } from '../db/schema.js';
 import { AlertsService, type Alert } from '../common/alerts.js';
 import { Area, AuditService, InScope, type AuthUser, type Db, fail, notFound, todayBogota } from '../common/common.js';
 
@@ -68,9 +68,11 @@ export class DigestService {
     if (!this.enabled) return { enabled: false, sent: 0 };
     const cutoff = todayBogota();
     const people = await this.db.select().from(users).where(eq(users.status, 'ACTIVE'));
+    const [group] = await this.db.select({ roles: settings.roleAccess }).from(settings).where(eq(settings.id, 1));
     let sent = 0;
     for (const p of people) {
-      const u: AuthUser = { id: p.id, email: p.email, name: p.name, role: p.role, locale: p.locale, companyId: p.companyId };
+      const u: AuthUser = { id: p.id, email: p.email, name: p.name, role: p.role, locale: p.locale, companyId: p.companyId,
+        access: effectiveAccess(p.role, group?.roles[p.role]) };
       try {
         const m = await this.compose(u, cutoff);
         if (!m.count) continue;

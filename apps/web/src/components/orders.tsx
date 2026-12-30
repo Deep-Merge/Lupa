@@ -1,12 +1,12 @@
 'use client';
 
 import { useEffect, useState } from 'react';
-import Link from 'next/link';
+import { ModuleLink } from '@/components/module-link';
 import useSWR from 'swr';
 import { AnimatePresence, motion } from 'motion/react';
 import { useTranslations } from 'next-intl';
 import { ArrowDownLeft, ArrowUpRight, Banknote, CalendarClock, Check, Pencil, Send, ShieldCheck, X } from 'lucide-react';
-import { D, ORDER_FLOW, canApprove, checkSettlement, grossApplied, type Currency, type OrderAction } from '@lupa/core';
+import { D, ORDER_FLOW, canApprove, canWrite, checkSettlement, grossApplied, type Currency, type OrderAction } from '@lupa/core';
 import { api } from '@/lib/api';
 import { cleanMoney, useForm } from '@/lib/form';
 import { todayBogota, useFmt } from '@/lib/providers';
@@ -17,6 +17,7 @@ import { Badge, DataTable, Dialog, Drawer, Field, FormError, Grid, PaymentBadge,
 import { Select } from './select';
 import { DateInput } from './date-input';
 import { CompanyTag } from './company';
+import finance from './finance.module.css';
 
 const CATEGORIES: ExpenseCategory[] = ['INFRASTRUCTURE', 'THIRD_PARTY', 'TOOLS', 'STAFF', 'OTHER'];
 const STEPS = ['DRAFT', 'REQUESTED', 'APPROVED', 'SCHEDULED', 'SETTLED'] as const;
@@ -38,7 +39,7 @@ function OrderFlow({ o }: { o: OrderRow }) {
   const at = o.state === 'SETTLED' ? 4 : o.state === 'PARTLY_PAID' ? (o.status === 'SCHEDULED' ? 3 : 2) : STEPS.indexOf(o.status as (typeof STEPS)[number]);
   // An approved order that skipped scheduling still reaches "settled" without lighting "scheduled".
   return (
-    <div className="bflow" aria-label={t('state')}>
+    <div className={`bflow ${finance.progress}`} aria-label={t('state')}>
       {STEPS.map((s, i) => {
         const skipped = s === 'SCHEDULED' && !o.scheduledDate && o.status === 'APPROVED' && o.state === 'SETTLED';
         const cls = o.state === 'PARTLY_PAID' && i === 4 ? 'warn now' : i < at ? (skipped ? '' : 'done') : i === at ? 'now' : '';
@@ -204,6 +205,7 @@ export function OrderDialog({ id, onClose, onChanged }: { id: string | null; onC
   const refresh = () => { mutate(); onChanged(); };
   const c: Currency = o?.currency ?? 'COP';
   const approver = !!me && canApprove(me.user.role);
+  const canSettle = approver && canWrite(me.user, 'payments') && (o?.type !== 'EXPENSE' || canWrite(me.user, 'costs'));
   const mine = !!me && o?.requestedBy === me.user.id;
   const allowed = (a: OrderAction) => !!o && ORDER_FLOW[a].from.includes(o.status)
     && (a === 'request' || a === 'cancel' ? mine || approver : approver);
@@ -217,12 +219,12 @@ export function OrderDialog({ id, onClose, onChanged }: { id: string | null; onC
   return (
     <>
       <Drawer open={!!id} onClose={onClose} width={820}
-        title={o ? <span style={{ display: 'inline-flex', gap: 10, alignItems: 'center' }}><span className="num">{o.number}</span><OrderTypeTag type={o.type} /></span> : ''}
+        title={o ? <span style={{ display: 'inline-flex', flexWrap: 'wrap', gap: 10, alignItems: 'center' }}><span className="num">{o.number}</span><OrderTypeTag type={o.type} /></span> : ''}
         sub={o ? `${o.projectName ?? ''}${o.clientName ? ` · ${o.clientName}` : ''}` : undefined}
-        footer={o ? <>
+        footer={o && me && canWrite(me.user, 'orders') ? <>
           {(mine || approver) && (o.status === 'DRAFT' || o.status === 'REQUESTED') && <button className="btn btn-ghost" style={{ marginRight: 'auto' }} onClick={() => setEditing(true)}><Pencil size={15} />{t('act.edit')}</button>}
           {actions.map((a) => { const I = icon[a]; return <button key={a} className={`btn ${btn(a)}`} disabled={a === 'approve' && !o.canApprove} title={a === 'approve' && mine ? t('ownRequest') : undefined} onClick={() => setAsk(a)}><I size={15} />{t(`act.${a}`)}</button>; })}
-          {approver && open && <button className="btn btn-primary" onClick={() => setSettling(true)}><Banknote size={15} />{o.type === 'INCOME' ? t('act.settleIncome') : t('act.settle')}</button>}
+          {canSettle && open && <button className="btn btn-primary" onClick={() => setSettling(true)}><Banknote size={15} />{o.type === 'INCOME' ? t('act.settleIncome') : t('act.settle')}</button>}
         </> : undefined}>
         {!o ? <div style={{ display: 'grid', gap: 14 }}><Skeleton h={28} w="50%" /><Skeleton h={64} /><Skeleton h={10} /><Skeleton h={140} /></div> : (
           <div style={{ display: 'grid', gap: 20 }}>
@@ -245,7 +247,7 @@ export function OrderDialog({ id, onClose, onChanged }: { id: string | null; onC
 
             <div style={{ display: 'grid', gap: 10, gridTemplateColumns: 'repeat(auto-fit, minmax(min(100%, 200px), 1fr))', fontSize: 13.5 }}>
               <div><div className="sub" style={{ fontSize: 12.5 }}>{o.type === 'INCOME' ? t('counterparty') : t('payee')}</div><b>{o.payee ?? '—'}</b></div>
-              {o.billNumber && <div><div className="sub" style={{ fontSize: 12.5 }}>{t('bill')}</div><Link className="link-teal num" href={`/billing?open=${o.billId}`}>{o.billNumber}</Link></div>}
+              {o.billNumber && <div><div className="sub" style={{ fontSize: 12.5 }}>{t('bill')}</div><ModuleLink className="link-teal num" href={`/billing?open=${o.billId}`}>{o.billNumber}</ModuleLink></div>}
               <div><div className="sub" style={{ fontSize: 12.5 }}>{t('requestedBy')}</div><b>{o.requestedByName ?? '—'}</b></div>
               {o.decidedByName && <div><div className="sub" style={{ fontSize: 12.5 }}>{t('decidedBy')}</div><b>{o.decidedByName}</b>{o.decidedAt && <span className="sub num"> · {fmt.dateTime(o.decidedAt)}</span>}</div>}
             </div>
@@ -262,20 +264,20 @@ export function OrderDialog({ id, onClose, onChanged }: { id: string | null; onC
               <div className="card-t" style={{ marginBottom: 8 }}>{t('paymentsT')}</div>
               {o.payments.length === 0 && o.expenses.length === 0 ? <p className="hint" style={{ margin: 0 }}>{t('noMovements')}</p> : (
                 <div className="tbl-wrap thin">
-                  <table className="tbl">
+                  <table className="tbl stack">
                     <thead><tr><th>{tc('date')}</th><th>{tp('reference')}</th><th className="r">{tc('amount')}</th>{o.type === 'INCOME' && <th className="r">{tp('kpiWithholdings')}</th>}<th>{tc('status')}</th></tr></thead>
                     <tbody>
                       {o.type === 'INCOME' ? o.payments.map((p) => (
                         <tr key={p.id} style={{ opacity: p.status === 'REVERSED' ? 0.6 : 1 }}>
-                          <td className="num">{fmt.date(p.date)}</td><td className="num">{p.reference}</td>
-                          <td className="r num">{fmt.money(p.amount, c)}</td><td className="r num" style={{ color: 'var(--muted)' }}>{Number(p.withholding) > 0 ? fmt.money(p.withholding, c) : '—'}</td>
-                          <td><PaymentBadge status={p.status} /></td>
+                          <td data-l={tc('date')} className="num">{fmt.date(p.date)}</td><td data-l={tp('reference')}><span className="num">{p.reference}</span></td>
+                          <td data-l={tc('amount')} className="r num">{fmt.money(p.amount, c)}</td><td data-l={tp('kpiWithholdings')} className="r num" style={{ color: 'var(--muted)' }}>{Number(p.withholding) > 0 ? fmt.money(p.withholding, c) : '—'}</td>
+                          <td data-l={tc('status')}><PaymentBadge status={p.status} /></td>
                         </tr>
                       )) : o.expenses.map((e) => (
                         <tr key={e.id} style={{ opacity: e.status === 'REVERSED' ? 0.6 : 1 }}>
-                          <td className="num">{fmt.date(e.date)}</td><td className="num">{e.reference ?? '—'}</td>
-                          <td className="r num">{fmt.money(e.amount, c)}</td>
-                          <td><Badge value={e.status} label={tes(e.status)} />{e.reversalReason && <div className="sub" style={{ fontSize: 12 }}>{e.reversalReason}</div>}</td>
+                          <td data-l={tc('date')} className="num">{fmt.date(e.date)}</td><td data-l={tp('reference')}><span className="num">{e.reference ?? '—'}</span></td>
+                          <td data-l={tc('amount')} className="r num">{fmt.money(e.amount, c)}</td>
+                          <td data-l={tc('status')}><div><Badge value={e.status} label={tes(e.status)} />{e.reversalReason && <div className="sub" style={{ fontSize: 12 }}>{e.reversalReason}</div>}</div></td>
                         </tr>
                       ))}
                     </tbody>

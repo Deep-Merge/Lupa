@@ -1,15 +1,15 @@
 'use client';
 
-import { useEffect, useRef, useState } from 'react';
+import { useEffect, useState } from 'react';
 import useSWR from 'swr';
 import { AnimatePresence, motion } from 'motion/react';
 import { useTranslations } from 'next-intl';
-import { FileUp, UploadCloud } from 'lucide-react';
-import { checkReceipt, grossApplied, type Currency } from '@lupa/core';
+import { checkReceipt, D, grossApplied, type Currency } from '@lupa/core';
 import { api } from '@/lib/api';
+import { groupedAmount } from '@/lib/contract-money';
 import { cleanMoney, useForm } from '@/lib/form';
 import { todayBogota, useFmt } from '@/lib/providers';
-import type { BillRow, DocumentRow, ExpenseCategory, OrderRow, ProjectRow, TeamMember, VendorRow } from '@/lib/types';
+import type { BillRow, ExpenseCategory, InstalmentRow, OrderRow, ProjectRow, TeamMember, VendorRow } from '@/lib/types';
 import { Drawer, Field, FormError, Grid, Segmented, ease } from './ui';
 import { Select } from './select';
 import { DateInput } from './date-input';
@@ -18,21 +18,25 @@ export { Footer as FormFooter };
 export const METHODS = ['Transferencia', 'Consignación', 'Efectivo', 'Otro'] as const;
 
 /** A money input that keeps what the person types and sends a clean decimal. */
-export function MoneyInput({ value, onChange, currency, autoFocus }: { value: string; onChange(v: string): void; currency: Currency; autoFocus?: boolean }) {
+export function MoneyInput({ value, onChange, currency, autoFocus, displayValue }: {
+  value: string; onChange(v: string): void; currency: Currency; autoFocus?: boolean; displayValue?: string;
+}) {
+  const [editing, setEditing] = useState(false);
   return (
     <div className="money-input">
       <span>{currency === 'COP' ? '$' : 'US$'}</span>
-      <input className="input num" inputMode="decimal" autoFocus={autoFocus} value={value} onChange={(e) => onChange(e.target.value)} placeholder="0" />
+      <input className="input num" inputMode="decimal" autoFocus={autoFocus} value={editing ? value : displayValue ?? value}
+        onFocus={() => setEditing(true)} onBlur={() => setEditing(false)} onChange={(e) => onChange(e.target.value)} placeholder="0" />
     </div>
   );
 }
 
-function Footer({ busy, onCancel, form }: { busy: boolean; onCancel(): void; form: string }) {
+function Footer({ busy, disabled, onCancel, form }: { busy: boolean; disabled?: boolean; onCancel(): void; form: string }) {
   const t = useTranslations('common');
   return (
     <>
       <button type="button" className="btn btn-ghost" onClick={onCancel}>{t('cancel')}</button>
-      <button type="submit" form={form} className="btn btn-primary" disabled={busy}>{busy ? t('saving') : t('save')}</button>
+      <button type="submit" form={form} className="btn btn-primary" disabled={busy || disabled}>{busy ? t('saving') : t('save')}</button>
     </>
   );
 }
@@ -52,25 +56,56 @@ export function ProjectPicker({ value, onChange, error }: { value: string; onCha
 
 /* ───────── Instalment ───────── */
 
-export function InstalmentDrawer({ open, onClose, projectId, currency, onDone }: { open: boolean; onClose(): void; projectId: string; currency: Currency; onDone(): void }) {
+type EditableInstalment = Pick<InstalmentRow, 'id' | 'name' | 'amount' | 'issueDate' | 'dueDate'>;
+
+export function InstalmentDrawer({ edit, onClose, projectId, projectName, currency, onDone }: {
+  edit?: EditableInstalment; onClose(): void; projectId: string; projectName: string; currency: Currency; onDone(): void;
+}) {
   const t = useTranslations('projects');
   const tc = useTranslations('common');
-  const f = useForm({ name: '', amount: '', issueDate: todayBogota(), dueDate: todayBogota() });
-  useEffect(() => { if (open) f.setValues({ name: '', amount: '', issueDate: todayBogota(), dueDate: todayBogota() }); }, [open]); // eslint-disable-line react-hooks/exhaustive-deps
+  const te = useTranslations('errors');
+  const f = useForm({
+    name: edit?.name ?? '', amount: edit?.amount.replace(/\.00$/, '') ?? '',
+    issueDate: edit ? edit.issueDate ?? '' : todayBogota(), dueDate: edit ? edit.dueDate ?? '' : todayBogota(),
+  });
+  const v = f.values;
+  const name = v.name.trim();
+  const amount = cleanMoney(v.amount, currency);
+  const validAmount = /^[\d.,\s$]+$/.test(v.amount) && /^\d{1,16}(\.\d{1,2})?$/.test(amount);
+  const issueDate = v.issueDate || null;
+  const dueDate = v.dueDate || null;
+  const dateError = !!issueDate !== !!dueDate ? te('instalmentDatesRequired')
+    : issueDate && dueDate && dueDate < issueDate ? te('dueBeforeIssue') : null;
+  const amountError = !validAmount ? te('money') : D(amount).lte(0) ? te('amountPositive') : null;
+  const body = {
+    ...(!edit || name !== edit.name ? { name } : {}),
+    ...(!edit || (validAmount && !D(amount).eq(edit.amount)) ? { amount } : {}),
+    ...(!edit || issueDate !== edit.issueDate || dueDate !== edit.dueDate ? { issueDate, dueDate } : {}),
+  };
+  const disabled = name.length < 2 || !!amountError || !!dateError || !Object.keys(body).length;
   return (
-    <Drawer open={open} onClose={onClose} title={t('addInstalment')} footer={<Footer busy={f.busy} onCancel={onClose} form="inst" />}>
+    <Drawer open onClose={onClose} title={edit ? t('editInstalment') : t('addInstalment')} sub={projectName}
+      footer={<Footer busy={f.busy} disabled={disabled} onCancel={onClose} form="inst" />}>
       <form id="inst" style={{ display: 'grid', gap: 18 }} onSubmit={async (e) => {
         e.preventDefault();
-        const ok = await f.submit((v) => api(`/projects/${projectId}/instalments`, { body: { ...v, amount: cleanMoney(v.amount, currency) } }), tc('created'));
+        if (disabled || f.busy) return;
+        const ok = edit
+          ? await f.submit(() => api(`/instalments/${edit.id}`, { method: 'PATCH', body }), tc('saved'))
+          : await f.submit(() => api(`/projects/${projectId}/instalments`, { body }), tc('created'));
         if (ok) { onDone(); onClose(); }
       }}>
-        <Field label={tc('name')} error={f.errors.name}><input className="input" required autoFocus value={f.values.name} onChange={(e) => f.set('name', e.target.value)} placeholder="Pago 1 · Anticipo" /></Field>
-        <Field label={tc('amount')} error={f.errors.amount}><MoneyInput currency={currency} value={f.values.amount} onChange={(v) => f.set('amount', v)} /></Field>
+        <Field label={tc('name')} error={v.name && name.length < 2 ? te('tooShort') : f.errors.name}>
+          <input className="input" required minLength={2} maxLength={120} autoFocus={!edit} value={v.name} onChange={(e) => f.set('name', e.target.value)} placeholder={t('instalmentExample')} />
+        </Field>
+        <Field label={`${tc('amount')} (${currency})`} error={v.amount && amountError ? amountError : f.errors.amount}>
+          <MoneyInput currency={currency} value={v.amount} displayValue={validAmount ? groupedAmount(amount, currency) : undefined} onChange={(x) => f.set('amount', x)} />
+        </Field>
         <Grid>
-          <Field label={t('issueDate')} error={f.errors.issueDate}><DateInput required value={f.values.issueDate} onChange={(e) => f.set('issueDate', e.target.value)} /></Field>
-          <Field label={t('dueDate')} error={f.errors.dueDate}><DateInput required value={f.values.dueDate} onChange={(e) => f.set('dueDate', e.target.value)} /></Field>
+          <Field label={t('issueDate')} error={f.errors.issueDate}><DateInput aria-label={t('issueDate')} placeholder={tc('pendingDate')} value={v.issueDate} onChange={(e) => f.set('issueDate', e.target.value)} /></Field>
+          <Field label={t('dueDate')} error={f.errors.dueDate}><DateInput aria-label={t('dueDate')} placeholder={tc('pendingDate')} min={v.issueDate || undefined} value={v.dueDate} onChange={(e) => f.set('dueDate', e.target.value)} /></Field>
         </Grid>
-        <FormError text={f.formError} />
+        <span className="hint">{t('instalmentDatesHint')}</span>
+        <FormError text={dateError ?? f.formError} />
       </form>
     </Drawer>
   );
@@ -176,20 +211,20 @@ export function PaymentDrawer({ open, onClose, projectId: fixed, billId: preset,
 const CATEGORIES: ExpenseCategory[] = ['INFRASTRUCTURE', 'THIRD_PARTY', 'TOOLS', 'STAFF', 'OTHER'];
 
 /** A cost: pending (a note to pay) or paid (with its reference, recorded with its outgoing payment). */
-export function ExpenseDrawer({ open, onClose, projectId: fixed, category, onDone }: { open: boolean; onClose(): void; projectId?: string; category?: ExpenseCategory; onDone(): void }) {
+export function ExpenseDrawer({ open, canPay, onClose, projectId: fixed, category, onDone }: { open: boolean; canPay: boolean; onClose(): void; projectId?: string; category?: ExpenseCategory; onDone(): void }) {
   const t = useTranslations('costs');
   const tc = useTranslations('common');
   const te = useTranslations('enums.expenseCategory');
   const ts = useTranslations('enums.expenseStatus');
   const tm = useTranslations('enums.method');
-  const blank = () => ({ projectId: fixed ?? '', category: category ?? 'INFRASTRUCTURE' as ExpenseCategory, description: '', vendorId: '', payee: '', amount: '', date: todayBogota(), status: 'PAID' as 'PENDING' | 'PAID', reference: '', method: 'Transferencia', notes: '' });
+  const blank = () => ({ projectId: fixed ?? '', category: category ?? 'INFRASTRUCTURE' as ExpenseCategory, description: '', vendorId: '', payee: '', amount: '', date: todayBogota(), status: (canPay ? 'PAID' : 'PENDING') as 'PENDING' | 'PAID', reference: '', method: 'Transferencia', notes: '' });
   const f = useForm(blank());
   useEffect(() => { if (open) { f.setValues(blank()); f.setFormError(null); } }, [open, fixed, category]); // eslint-disable-line react-hooks/exhaustive-deps
   const v = f.values;
   const { data: project } = useSWR<ProjectRow>(open && v.projectId ? `/projects/${v.projectId}` : null);
   const { data: vendors } = useSWR<VendorRow[]>(open ? '/vendors' : null);
   const currency: Currency = project?.currency ?? 'COP';
-  const paid = v.status === 'PAID';
+  const paid = canPay && v.status === 'PAID';
   return (
     <Drawer open={open} onClose={onClose} title={t('newExpense')} sub={paid ? t('paidHint') : t('pendingHint')} width={600} footer={<Footer busy={f.busy} onCancel={onClose} form="exp" />}>
       <form id="exp" style={{ display: 'grid', gap: 18 }} onSubmit={async (e) => {
@@ -197,13 +232,13 @@ export function ExpenseDrawer({ open, onClose, projectId: fixed, category, onDon
         const vendor = vendors?.find((x) => x.id === v.vendorId);
         const ok = await f.submit(() => api('/expenses', { body: {
           projectId: v.projectId, category: v.category, description: v.description, vendorId: v.vendorId || null, payee: vendor?.name ?? (v.payee || null),
-          amount: cleanMoney(v.amount, currency), date: v.date, status: v.status, reference: paid ? v.reference : (v.reference || null), method: paid ? v.method : null, notes: v.notes || null,
+          amount: cleanMoney(v.amount, currency), date: v.date, status: paid ? 'PAID' : 'PENDING', reference: paid ? v.reference : (v.reference || null), method: paid ? v.method : null, notes: v.notes || null,
         } }), tc('created'));
         if (ok) { onDone(); onClose(); }
       }}>
         {!fixed && <ProjectPicker value={v.projectId} onChange={(id) => f.set('projectId', id)} error={f.errors.projectId} />}
         <Field label={t('statusLabel')}>
-          <Segmented<'PENDING' | 'PAID'> size="sm" slide={false} value={v.status} onChange={(x) => f.set('status', x)} options={(['PAID', 'PENDING'] as const).map((x) => ({ value: x, label: ts(x) }))} />
+          {canPay ? <Segmented<'PENDING' | 'PAID'> size="sm" slide={false} value={v.status} onChange={(x) => f.set('status', x)} options={(['PAID', 'PENDING'] as const).map((x) => ({ value: x, label: ts(x) }))} /> : <span>{ts('PENDING')}</span>}
         </Field>
         <Grid>
           <Field label={t('category')}>
@@ -278,52 +313,6 @@ export function TeamPaymentDrawer({ open, onClose, projectId: fixed, memberId, o
         <Field label={t('description')} optional><input className="input" value={f.values.description} onChange={(e) => f.set('description', e.target.value)} /></Field>
         <FormError text={f.formError} />
       </form>
-    </Drawer>
-  );
-}
-
-/* ───────── Document upload with drag and drop ───────── */
-
-export function UploadDrawer({ doc, onClose, onDone }: { doc: DocumentRow | null; onClose(): void; onDone(): void }) {
-  const t = useTranslations('documents');
-  const tc = useTranslations('common');
-  const fmt = useFmt();
-  const [file, setFile] = useState<File | null>(null);
-  const [over, setOver] = useState(false);
-  const input = useRef<HTMLInputElement>(null);
-  const f = useForm({});
-  const [docId, setDocId] = useState(doc?.id);
-  if (doc?.id !== docId) { setDocId(doc?.id); setFile(null); }
-  return (
-    <Drawer open={!!doc} onClose={onClose} title={doc?.currentVersion ? t('uploadNew') : t('upload')} sub={doc?.name}
-      footer={<><button className="btn btn-ghost" onClick={onClose}>{tc('cancel')}</button>
-        <button className="btn btn-primary" disabled={!file || f.busy} onClick={async () => {
-          const fd = new FormData();
-          fd.append('file', file!);
-          const ok = await f.submit(() => api(`/documents/${doc!.id}/versions`, { body: fd }), t('uploaded'));
-          if (ok) { onDone(); onClose(); }
-        }}><FileUp size={16} />{f.busy ? t('uploading') : t('upload')}</button></>}>
-      <div style={{ display: 'grid', gap: 18 }}>
-        <button type="button" className={`drop ${over ? 'over' : ''}`} onClick={() => input.current?.click()}
-          onDragOver={(e) => { e.preventDefault(); setOver(true); }} onDragLeave={() => setOver(false)}
-          onDrop={(e) => { e.preventDefault(); setOver(false); if (e.dataTransfer.files[0]) setFile(e.dataTransfer.files[0]); }}>
-          <motion.span animate={{ y: over ? -4 : 0, scale: over ? 1.06 : 1 }} transition={{ type: 'spring', stiffness: 400, damping: 22 }}
-            style={{ width: 56, height: 56, borderRadius: 18, display: 'grid', placeItems: 'center', background: 'var(--teal-soft)', color: 'var(--teal)' }}><UploadCloud size={24} /></motion.span>
-          <strong style={{ fontSize: 15 }}>{t('drop')}</strong>
-          <span style={{ fontSize: 13, color: 'var(--muted)' }}>{t('maxSize')}</span>
-        </button>
-        <input ref={input} type="file" hidden accept=".pdf,.png,.jpg,.jpeg,.webp,.doc,.docx,.xls,.xlsx,.csv" onChange={(e) => setFile(e.target.files?.[0] ?? null)} />
-        <AnimatePresence>
-          {file && (
-            <motion.div initial={{ opacity: 0, y: 6 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} className="card" style={{ padding: '12px 14px', display: 'flex', alignItems: 'center', gap: 12 }}>
-              <FileUp size={18} color="var(--teal)" />
-              <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap', fontWeight: 500 }}>{file.name}</span>
-              <span className="num" style={{ fontSize: 13, color: 'var(--muted)' }}>{fmt.bytes(file.size)}</span>
-            </motion.div>
-          )}
-        </AnimatePresence>
-        <FormError text={f.formError} />
-      </div>
     </Drawer>
   );
 }

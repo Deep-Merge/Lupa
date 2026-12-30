@@ -4,7 +4,7 @@ import { CurrentUser } from '@nestjs/authentication';
 import { and, asc, desc, eq, inArray, sql } from 'drizzle-orm';
 import { z } from 'zod';
 import {
-  budgetExecution, canWrite, checkChange, checkDeliverable, checkDependency, checkHours, checkHoursEdit, checkTask, contractualProgress, financialProgress,
+  budgetExecution, canView, canWrite, checkChange, checkDeliverable, checkDependency, checkHours, checkHoursEdit, checkTask, contractualProgress, financialProgress,
   metrics, normaliseTask, operationalProgress, seesMoney, type CompanyScope, type Indicator,
 } from '@lupa/core';
 import { amendments, auditLog, changes, deliverables, hours, instalments, projectMembers, projects, risks, tasks, users } from '../db/schema.js';
@@ -157,7 +157,7 @@ const HourIn = z.object({
 });
 type HourBody = z.infer<typeof HourIn>;
 /** Approving, rejecting and reopening hours belongs to whoever runs the project. */
-const approves = (u: AuthUser) => canWrite(u.role, 'projects');
+const approves = (u: AuthUser) => canWrite(u, 'projects');
 
 @Area('tasks')
 @Controller('hours')
@@ -433,8 +433,12 @@ export class ProjectRecordsController {
     const idsOf = (table: string) => sql`select id::text from ${sql.identifier(table)} where project_id = ${projectId}`;
     const parts = [
       sql`select ${projectId}::text`,
-      ...(p.contractId ? [sql`select ${p.contractId}::text`] : []),
-      ...['tasks', 'deliverables', 'changes', 'risks', 'hours', 'instalments', 'bills', 'payments', 'expenses', 'documents', 'orders', 'tickets', 'licences'].map(idsOf),
+      ...(p.contractId && canView(u, 'contracts') ? [sql`select ${p.contractId}::text`] : []),
+      ...['deliverables', 'changes', 'risks'].map(idsOf),
+      ...Object.entries({
+        tasks: ['tasks', 'hours'], billing: ['instalments', 'bills'], payments: ['payments'], costs: ['expenses'],
+        documents: ['documents'], orders: ['orders'], support: ['tickets'], licences: ['licences'],
+      }).flatMap(([area, tables]) => canView(u, area as import('@lupa/core').Area) ? tables.map(idsOf) : []),
     ];
     const union = sql.join(parts, sql` union all `);
     const rows = await this.db.select({ a: auditLog, userName: users.name }).from(auditLog).leftJoin(users, eq(users.id, auditLog.userId))

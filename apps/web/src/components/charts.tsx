@@ -31,7 +31,7 @@ export function FlowChart({ data, labelIn, labelOut, fmt, month }: {
 
   return (
     <div ref={box} style={{ position: 'relative' }}>
-      <svg width={w} height={H} role="img" aria-label={`${labelIn} / ${labelOut}`} style={{ display: 'block', overflow: 'visible' }}>
+      <svg width="100%" height={H} viewBox={`0 0 ${Math.max(1, w)} ${H}`} preserveAspectRatio="none" role="img" aria-label={`${labelIn} / ${labelOut}`} style={{ display: 'block', overflow: 'visible' }}>
         {ticks.map((v, i) => (
           <g key={i}>
             <line x1={0} x2={w} y1={y(v)} y2={y(v)} stroke="var(--line)" strokeDasharray={i ? '3 5' : undefined} />
@@ -55,7 +55,7 @@ export function FlowChart({ data, labelIn, labelOut, fmt, month }: {
       </svg>
       {hover !== null && data[hover] && (
         <motion.div initial={{ opacity: 0, y: 4 }} animate={{ opacity: 1, y: 0 }} transition={{ duration: 0.18 }}
-          style={{ position: 'absolute', top: 0, left: Math.min(Math.max(0, step * hover + step / 2 - 90), w - 180), width: 180, padding: '10px 12px', borderRadius: 12, background: 'var(--ink)', color: 'var(--bg)', fontSize: 13, boxShadow: 'var(--shadow-lg)', pointerEvents: 'none' }}>
+          style={{ position: 'absolute', top: 0, left: Math.max(0, Math.min(step * hover + step / 2 - 108, w - 216)), width: 'min(216px, 100%)', padding: '10px 12px', borderRadius: 12, background: 'var(--ink)', color: 'var(--bg)', fontSize: 13, boxShadow: 'var(--shadow-lg)', pointerEvents: 'none' }}>
           <div style={{ fontWeight: 600, marginBottom: 6, textTransform: 'capitalize' }}>{month(data[hover].month)}</div>
           <Row c="var(--green)" k={labelIn} v={fmt(Number(data[hover].in))} />
           <Row c="var(--berry)" k={labelOut} v={fmt(Number(data[hover].out))} />
@@ -67,7 +67,7 @@ export function FlowChart({ data, labelIn, labelOut, fmt, month }: {
 
 function Row({ c, k, v }: { c: string; k: string; v: string }) {
   return (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 8, justifyContent: 'space-between' }}>
+    <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center', gap: '2px 8px', justifyContent: 'space-between' }}>
       <span style={{ display: 'flex', alignItems: 'center', gap: 6, opacity: 0.8 }}><i style={{ width: 8, height: 8, borderRadius: 3, background: c }} />{k}</span>
       <span className="num" style={{ fontWeight: 600 }}>{v}</span>
     </div>
@@ -93,7 +93,7 @@ export function AgingBars({ rows }: { rows: { label: string; value: number; text
   return (
     <div style={{ display: 'grid', gap: 14 }}>
       {rows.map((r, i) => (
-        <div key={r.label} style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 7.5em) minmax(0, 1fr) auto', alignItems: 'center', gap: 14 }}>
+        <div key={r.label} className="aging-row" style={{ display: 'grid', gridTemplateColumns: 'minmax(0, 7.5em) minmax(0, 1fr) auto', alignItems: 'center', gap: 14 }}>
           <span style={{ fontSize: 13.5, color: 'var(--muted)' }}>{r.label}</span>
           <div style={{ height: 12, borderRadius: 99, background: 'var(--bg-2)', overflow: 'hidden' }}>
             <motion.i initial={{ width: 0 }} animate={{ width: `${(r.value / max) * 100}%` }} transition={{ duration: 0.9, delay: i * 0.07, ease }}

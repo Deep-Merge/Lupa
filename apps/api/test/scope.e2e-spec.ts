@@ -208,4 +208,77 @@ describe('company scope and roles (e2e)', () => {
     expect((await sales.get('/payments')).status).toBe(403);
     expect((await sales.get('/receivables')).status).toBe(403);
   });
+
+  it('only group directors can toggle valid menu entries', async () => {
+    for (const actor of [dirB, sales, auditor]) {
+      await actor.patch('/settings/modules').send({ key: 'quotes', visible: true }).expect(403);
+    }
+    for (const key of ['dashboard', 'modules', 'documents', 'unknown']) {
+      await dir.patch('/settings/modules').send({ key, visible: false }).expect(400);
+    }
+    await dir.patch('/settings/modules').send({ key: 'quotes', visible: 'false' }).expect(400);
+    await dir.put('/settings').send({ hiddenModules: [] }).expect(400);
+    expect((await sales.get('/settings')).body.hiddenModules).toEqual(['quotes']);
+  });
+
+  it('visibility persists across companies, preserves independent changes and never grants or revokes access', async () => {
+    const before = (await dir.get('/settings')).body;
+    expect(before.hiddenModules).toEqual(['quotes']);
+    await sales.get('/quotes').expect(200);
+    const toggle = (key: string, visible: boolean) => dir.patch('/settings/modules', A.company).send({ key, visible }).expect(200);
+    await Promise.all([toggle('quotes', true), toggle('projects', false)]);
+    expect((await dirB.get('/settings')).body).toEqual({ ...before, hiddenModules: ['projects'] });
+    await lead.get('/quotes').expect(403);
+    expect((await toggle('projects', false)).body.hiddenModules).toEqual(['projects']);
+    const general = await dir.put('/settings').send({ timezone: before.timezone, hiddenModules: [] }).expect(200);
+    expect(general.body.hiddenModules).toEqual(['projects']);
+    await toggle('projects', true);
+    expect((await toggle('quotes', false)).body).toEqual(before);
+    const audit = await dir.get('/audit?entity=settings').expect(200);
+    expect(audit.body[0]).toMatchObject({ companyId: null, changes: { module: 'quotes', visible: false } });
+  });
+
+  const agreement = {
+    code: 'SUB-01', name: 'Seguimiento de proyecto', type: 'SERVICES', currency: 'COP',
+    amount: '12000000', startDate: '2026-09-04', engagement: 'SUBCONTRACT',
+  };
+
+  it('subcontracts require a distinct beneficiary in the payer’s company, even for a group director', async () => {
+    const b = { ...agreement, clientId: A.client };
+    expect((await dir.post('/contracts').send(b).expect(422)).body.code).toBe('beneficiaryRequired');
+    expect((await dir.post('/contracts').send({ ...b, beneficiaryId: A.client }).expect(422)).body.code).toBe('beneficiaryIsPayer');
+    await dir.post('/contracts').send({ ...b, beneficiaryId: B.client }).expect(404);
+    await finB.post('/contracts').send({ ...agreement, clientId: B.client, beneficiaryId: A.client }).expect(404);
+    await dir.patch(`/contracts/${A.contract}`).send({ engagement: 'SUBCONTRACT', beneficiaryId: B.client }).expect(404);
+    await auditor.patch(`/contracts/${A.contract}`).send({ engagement: 'SUBCONTRACT' }).expect(403);
+    expect((await dir.get(`/contracts/${A.contract}`)).body).toMatchObject({ engagement: 'DIRECT', beneficiaryId: null, beneficiaryName: null });
+  });
+
+  it('separates the payer’s amount from the parent agreement, supports partial edits and clears references on direct contracts', async () => {
+    const entity = (await dir.post('/clients', A.company).send({ name: 'Entidad beneficiaria', type: 'PUBLIC' }).expect(201)).body;
+    const b = { ...agreement, clientId: A.client, beneficiaryId: entity.id, parentCode: ' PRINCIPAL-01 ', parentAmount: '3800000', parentCurrency: 'USD' };
+    expect((await dir.post('/contracts').send({ ...b, parentAmount: '0' }).expect(422)).body.code).toBe('amountPositive');
+    const { id } = (await dir.post('/contracts').send(b).expect(201)).body;
+    const url = `/contracts/${id}`;
+    const expected = {
+      id, engagement: 'SUBCONTRACT', clientId: A.client, clientName: 'Cliente AAA', beneficiaryId: entity.id, beneficiaryName: entity.name,
+      parentCode: 'PRINCIPAL-01', parentAmount: '3800000.00', parentCurrency: 'USD', amount: '12000000.00', available: '12000000.00', currency: 'COP',
+    };
+    const list = (await dir.get('/contracts', A.company).expect(200)).body;
+    expect(list.find((c: { id: string }) => c.id === id)).toMatchObject({ ...expected, valueAtCutoff: '12000000.00' });
+    expect((await dir.get(`/clients/${entity.id}/summary`)).body.counts.contracts).toBe(0);
+    await dir.patch(url).send({ notes: 'Solo cambia este texto' }).expect(200);
+    await dir.patch(url).send({ beneficiaryId: null }).expect(422);
+    await dir.patch(url).send({ clientId: entity.id }).expect(422);
+    await dir.patch(url).send({ beneficiaryId: B.client }).expect(404);
+    await finB.get(url).expect(404);
+    expect((await dir.get(url).expect(200)).body).toMatchObject(expected);
+    const direct = { engagement: 'DIRECT', beneficiaryId: null, parentCode: null, parentAmount: null, parentCurrency: null };
+    expect((await dir.patch(url).send({ engagement: 'DIRECT' }).expect(200)).body).toMatchObject(direct);
+    expect((await dir.post('/contracts').send({ ...b, code: 'DIR-01', engagement: 'DIRECT' }).expect(201)).body).toMatchObject(direct);
+    const sub = await dir.patch(url).send({ engagement: 'SUBCONTRACT', beneficiaryId: entity.id }).expect(200);
+    expect(sub.body).toMatchObject({ parentCode: null, parentAmount: null, parentCurrency: null });
+    expect((await dir.patch(url).send({ parentAmount: '50000000' }).expect(200)).body.parentCurrency).toBe('COP');
+    expect((await dir.patch(url).send({ parentAmount: null }).expect(200)).body.parentCurrency).toBeNull();
+  });
 });

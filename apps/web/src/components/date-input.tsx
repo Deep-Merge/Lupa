@@ -6,7 +6,7 @@
  * weeks start on Monday (Colombia), and it is fully keyboard driven:
  * arrows move by day/week, PageUp/PageDown by month, Home/End to week edges, Enter picks, Escape closes.
  */
-import { useCallback, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
+import { useCallback, useImperativeHandle, useLayoutEffect, useMemo, useRef, useState, type CSSProperties } from 'react';
 import { createPortal } from 'react-dom';
 import { AnimatePresence, motion, useReducedMotion } from 'motion/react';
 import { useTranslations } from 'next-intl';
@@ -30,7 +30,7 @@ const shiftMonth = (s: string, k: number) => {
 };
 const todayIso = () => new Intl.DateTimeFormat('en-CA', { timeZone: 'America/Bogota' }).format(new Date());
 
-export function DateInput({ value, onChange, required, disabled, style, min, max, ...aria }: {
+export function DateInput({ value, onChange, required, disabled, style, min, max, defaultMonth, triggerRef, placeholder, ...aria }: {
   value: string;
   onChange?: (e: { target: { value: string } }) => void;
   required?: boolean;
@@ -39,6 +39,9 @@ export function DateInput({ value, onChange, required, disabled, style, min, max
   className?: string;
   min?: string;
   max?: string;
+  defaultMonth?: string;
+  triggerRef?: React.RefObject<HTMLButtonElement | null>;
+  placeholder?: string;
   title?: string;
   'aria-label'?: string;
 }) {
@@ -47,6 +50,7 @@ export function DateInput({ value, onChange, required, disabled, style, min, max
   const fmt = useFmt();
   const reduce = useReducedMotion();
   const btn = useRef<HTMLButtonElement>(null);
+  useImperativeHandle(triggerRef, () => btn.current!, []);
   const pop = useRef<HTMLDivElement>(null);
   const grid = useRef<HTMLDivElement>(null);
   const [open, setOpen] = useState(false);
@@ -80,7 +84,7 @@ export function DateInput({ value, onChange, required, disabled, style, min, max
     setPos({ left, up, top: up ? r.top - GAP : r.bottom + GAP });
   }, []);
 
-  const show = () => { if (disabled) return; place(); setFocus(value || today); setDir(0); setOpen(true); };
+  const show = () => { if (disabled) return; place(); setFocus(value || (defaultMonth ? defaultMonth + '-01' : today)); setDir(0); setOpen(true); };
   const close = (refocus = true) => { setOpen(false); if (refocus) btn.current?.focus({ preventScroll: true }); };
   const pick = (d: string) => { if (out(d)) return; if (d !== value) onChange?.({ target: { value: d } }); close(); };
   const move = (d: string) => { const a = parse(d), b = parse(focus); if (a.m !== b.m || a.y !== b.y) setDir(d > focus ? 1 : -1); setFocus(d); };
@@ -155,7 +159,7 @@ export function DateInput({ value, onChange, required, disabled, style, min, max
         onClick={(e) => { e.preventDefault(); if (open) close(); else show(); }}
         onKeyDown={(e) => { if (!open && (e.key === 'ArrowDown' || e.key === 'Enter' || e.key === ' ')) { e.preventDefault(); show(); } }}>
         <CalendarDays className="dp-ico" size={16} aria-hidden />
-        <span className={`sel-val${value ? '' : ' ph'}`}>{value ? fmt.date(value) : t('pickDate')}</span>
+        <span className={`sel-val${value ? '' : ' ph'}`}>{value ? fmt.date(value) : placeholder ?? t('pickDate')}</span>
       </button>
       {required && <input className="sel-req" tabIndex={-1} aria-hidden required value={value} onChange={() => {}} onFocus={() => show()} />}
       {typeof document !== 'undefined' && createPortal(popup, document.body)}

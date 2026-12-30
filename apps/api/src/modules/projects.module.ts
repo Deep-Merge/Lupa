@@ -1,9 +1,10 @@
 import { Body, Controller, Delete, Get, HttpCode, Module, Param, Patch, Post, Query } from '@nestjs/common';
 import { InjectDrizzle } from '@nestjs/drizzle';
 import { CurrentUser } from '@nestjs/authentication';
-import { and, asc, desc, eq } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray } from 'drizzle-orm';
+import { alias } from 'drizzle-orm/pg-core';
 import { z } from 'zod';
-import { D, PROJECT_ROLES, canCreateProjects, checkMember, checkMemberRemoval, checkProjectAllocation, inCompany, metrics, seesMoney, sum, type CompanyScope } from '@lupa/core';
+import { D, PROJECT_ROLES, canCreateProjects, canView, checkMember, checkMemberRemoval, checkProjectAllocation, inCompany, metrics, seesMoney, sum, type CompanyScope } from '@lupa/core';
 import {
   billSupports, bills, clients, contracts, documentVersions, documents, expenses, instalments, payments, projectMembers, projects, tasks, teamMembers, users,
 } from '../db/schema.js';
@@ -11,8 +12,9 @@ import {
   Area, AuditService, InScope, type AuthUser, type Db, fail, inScope, notFound, RuleException, todayBogota, uniqueViolation,
 } from '../common/common.js';
 import { activeCompany, clientInScope } from './clients.module.js';
+import { versionFields } from './documents.module.js';
 import { projectSpend } from '../common/orders.js';
-import { Cur, DayStr, LedgerService, Money, hideMoney, withState, patchOf } from '../common/ledger.js';
+import { Cur, DayStr, LedgerService, Money, byInstalmentDate, hideMoney, withState, patchOf } from '../common/ledger.js';
 import { loadIndicators } from './ops.module.js';
 
 const MemberIn = z.object({
@@ -53,18 +55,33 @@ export class ProjectsController {
     const cutoff = cutoffQ ?? todayBogota();
     const visible = await this.ledger.visibleProjectIds(u);
     const l = await this.ledger.load({ projectIds: visible ?? undefined, companies: scope });
-    const names = await this.db.select({ id: clients.id, name: clients.name }).from(clients).where(inScope(clients.companyId, scope));
-    const leads = await this.db.select({ id: users.id, name: users.name }).from(users);
+    if (!l.projectRows.length) return [];
+    const beneficiary = alias(clients, 'beneficiary');
+    const names = await this.db.select({
+      id: projects.id, clientName: clients.name, leadName: users.name,
+      beneficiaryId: beneficiary.id, beneficiaryName: beneficiary.name,
+    }).from(projects)
+      .leftJoin(clients, and(eq(clients.id, projects.clientId), eq(clients.companyId, projects.companyId)))
+      .leftJoin(users, eq(users.id, projects.leadId))
+      .leftJoin(contracts, and(
+        eq(contracts.id, projects.contractId), eq(contracts.companyId, projects.companyId),
+        eq(contracts.clientId, projects.clientId), eq(contracts.engagement, 'SUBCONTRACT'),
+      ))
+      .leftJoin(beneficiary, and(eq(beneficiary.id, contracts.beneficiaryId), eq(beneficiary.companyId, projects.companyId)))
+      .where(and(inScope(projects.companyId, scope), inArray(projects.id, l.projectRows.map((p) => p.id))));
+    const byProject = new Map(names.map((n) => [n.id, n]));
     const ind = await loadIndicators(this.db, l, cutoff, seesMoney(u.role));
-    const nameOf = (rows: { id: string; name: string }[], id: string | null) => rows.find((r) => r.id === id)?.name ?? null;
     return l.projectRows
       .sort((a, b) => a.name.localeCompare(b.name))
       .map((p) => {
+        const names = byProject.get(p.id);
         const m = metrics({ projects: [p], instalments: l.instalments, payments: l.payments, expenses: l.expenses }, cutoff);
         return hideMoney({
           ...p,
-          clientName: nameOf(names, p.clientId),
-          leadName: nameOf(leads, p.leadId),
+          clientName: names?.clientName ?? null,
+          leadName: names?.leadName ?? null,
+          beneficiaryId: names?.beneficiaryId ?? null,
+          beneficiaryName: names?.beneficiaryName ?? null,
           received: m.received, receivable: m.receivable, overdue: m.overdue, billed: m.billed, cost: m.cost, applied: m.applied,
           paidOut: m.paidOut, indicators: ind.get(p.id),
         }, u);
@@ -76,24 +93,25 @@ export class ProjectsController {
     const cutoff = cutoffQ ?? todayBogota();
     await this.ledger.project(u, scope, id);
     const [row] = await this.db
-      .select({ p: projects, clientName: clients.name, contractCode: contracts.code, contractName: contracts.name, leadName: users.name })
+      .select({ p: projects, clientName: clients.name, contractCode: contracts.code, contractName: contracts.name, contractAmount: contracts.amount, leadName: users.name })
       .from(projects)
       .innerJoin(clients, eq(clients.id, projects.clientId))
-      .leftJoin(contracts, eq(contracts.id, projects.contractId))
+      .leftJoin(contracts, and(eq(contracts.id, projects.contractId), eq(contracts.companyId, projects.companyId), eq(contracts.clientId, projects.clientId)))
       .leftJoin(users, eq(users.id, projects.leadId))
       .where(eq(projects.id, id));
     if (!row) throw notFound();
 
     const [docs, versions, members] = await Promise.all([
-      this.db.select().from(documents).where(eq(documents.projectId, id)).orderBy(asc(documents.kind), asc(documents.name)),
-      this.db.select().from(documentVersions).innerJoin(documents, eq(documents.id, documentVersions.documentId)).where(eq(documents.projectId, id)).orderBy(desc(documentVersions.version)),
+      canView(u, 'documents') ? this.db.select().from(documents).where(eq(documents.projectId, id)).orderBy(asc(documents.kind), asc(documents.name)) : [],
+      canView(u, 'documents') ? this.db.select(versionFields).from(documentVersions).innerJoin(documents, eq(documents.id, documentVersions.documentId)).where(eq(documents.projectId, id)).orderBy(desc(documentVersions.version)) : [],
       this.db.select({ id: users.id, name: users.name, role: users.role, projectRole: projectMembers.role, roleLabel: projectMembers.roleLabel, dedication: projectMembers.dedication, active: projectMembers.active, addedAt: projectMembers.addedAt })
         .from(projectMembers).innerJoin(users, eq(users.id, projectMembers.userId)).where(eq(projectMembers.projectId, id)).orderBy(desc(projectMembers.active), asc(users.name)),
     ]);
     const indL = await this.ledger.load({ projectIds: [id] });
     const indicators = (await loadIndicators(this.db, indL, cutoff, seesMoney(u.role))).get(id);
-    const documentsOut = docs.map((d) => ({ ...d, versions: versions.filter((v) => v.document_versions.documentId === d.id).map((v) => v.document_versions) }));
-    const base = { ...row.p, cutoff, clientName: row.clientName, contractCode: row.contractCode, contractName: row.contractName, leadName: row.leadName, members, documents: documentsOut, indicators };
+    const documentsOut = docs.map((d) => ({ ...d, versions: versions.filter((v) => v.documentId === d.id) }));
+    const base = { ...row.p, cutoff, clientName: row.clientName, contractCode: canView(u, 'contracts') ? row.contractCode : null,
+      contractName: canView(u, 'contracts') ? row.contractName : null, leadName: row.leadName, members, documents: documentsOut, indicators };
     if (!seesMoney(u.role)) return hideMoney(base, u);
 
     const l = indL;
@@ -107,11 +125,13 @@ export class ProjectsController {
     return {
       ...base,
       cutoff,
+      contractAmount: canView(u, 'contracts') ? row.contractAmount : null,
       metrics: { ...metrics(l, cutoff), committed: (await projectSpend(this.db, id)).committed },
-      instalments: l.instalments.sort((a, b) => a.dueDate.localeCompare(b.dueDate)).map((i) => withState(i, l.payments, cutoff)),
-      bills: bs.map((b) => ({ ...b, supports: supports.filter((s) => s.bill_supports.billId === b.id).map((s) => s.bill_supports) })),
-      payments: l.payments.sort((a, b) => b.date.localeCompare(a.date)).map((p) => ({ ...p, teamMemberName: memberName(p.teamMemberId) })),
-      expenses: ex.map(({ e, member }) => ({ ...e, teamMemberName: member })),
+      instalments: canView(u, 'billing') ? l.instalments.sort(byInstalmentDate('dueDate')).map((i) => withState(i, l.payments, cutoff)) : [],
+      bills: canView(u, 'billing') ? bs.map((b) => ({ ...b, supports: supports.filter((s) => s.bill_supports.billId === b.id)
+        .map(({ bill_supports: s }) => canView(u, 'documents') ? s : { ...s, documentId: null }) })) : [],
+      payments: canView(u, 'payments') ? l.payments.sort((a, b) => b.date.localeCompare(a.date)).map((p) => ({ ...p, teamMemberName: memberName(p.teamMemberId) })) : [],
+      expenses: canView(u, 'costs') ? ex.map(({ e, member }) => ({ ...e, teamMemberName: member })) : [],
     };
   }
 
@@ -135,7 +155,7 @@ export class ProjectsController {
 
   @Post()
   async create(@CurrentUser() u: AuthUser, @InScope() scope: CompanyScope, @Body({ schema: ProjectIn }) b: z.infer<typeof ProjectIn>) {
-    if (!canCreateProjects(u.role)) fail('forbidden');
+    if (!canCreateProjects(u)) fail('forbidden');
     const client = await clientInScope(this.db, scope, b.clientId);
     await activeCompany(this.db, client.companyId);
     await this.checkAllocation(b, client.companyId);

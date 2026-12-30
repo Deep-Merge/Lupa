@@ -10,6 +10,7 @@ import type { TreasuryData } from '@/lib/types';
 import { FlowChart } from '@/components/charts';
 import { OrderBadge, OrderDialog } from '@/components/orders';
 import { CompanyTag } from '@/components/company';
+import finance from '@/components/finance.module.css';
 import { Empty, ErrorState, Item, KpiCard, LoadingCards, PageHeader, Segmented, Stagger } from '@/components/ui';
 
 type Months = '6' | '12' | '24';
@@ -44,7 +45,7 @@ export default function Treasury() {
             <Item><KpiCard label={t('incoming')} icon={ArrowDownLeft} value={<span className="num" style={{ color: 'var(--teal)' }}>{fmt.compact(data.kpis.incoming, currency)}</span>} note={t('incomingNote')} /></Item>
             <Item><KpiCard label={t('outgoing')} icon={ArrowUpRight} value={<span className="num">{fmt.compact(data.kpis.outgoing, currency)}</span>} note={t('outgoingNote')} /></Item>
             <Item><KpiCard label={t('forecast')} icon={TrendingUp} value={<span className="num" style={{ color: tone(data.kpis.forecast) }}>{fmt.compact(data.kpis.forecast, currency)}</span>}
-              note={`${t('toCollect')} ${fmt.compact(data.schedule.income, currency)} · ${t('toPay')} ${fmt.compact(data.schedule.expense, currency)}`} /></Item>
+              note={<><span className="forecast-value">{t('toCollect')} {fmt.compact(data.schedule.income, currency)}</span> · <span className="forecast-value">{t('toPay')} {fmt.compact(data.schedule.expense, currency)}</span></>} /></Item>
           </div>
           <Item>
             <p className="hint" style={{ margin: 0, display: 'flex', gap: 8, alignItems: 'flex-start' }}><Info size={15} style={{ flex: 'none', marginTop: 2 }} />{t('notBank')}</p>
@@ -69,7 +70,7 @@ export default function Treasury() {
                     const out = items.filter((c) => c.type === 'EXPENSE').reduce((a, c) => a + Number(c.balance), 0);
                     return (
                       <section key={month}>
-                        <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, padding: '0 2px 8px', borderBottom: '1px solid var(--line)', marginBottom: 6 }}>
+                        <div style={{ display: 'flex', flexWrap: 'wrap', justifyContent: 'space-between', alignItems: 'baseline', gap: 10, padding: '0 2px 8px', borderBottom: '1px solid var(--line)', marginBottom: 6 }}>
                           <b style={{ textTransform: 'capitalize' }}>{fmt.monthLong(month)}</b>
                           <span className="num sub" style={{ fontSize: 12.5 }}>
                             {inc > 0 && <span style={{ color: 'var(--green)' }}>+{fmt.compact(inc, currency)}</span>}{inc > 0 && out > 0 && ' · '}{out > 0 && <span style={{ color: 'var(--berry)' }}>−{fmt.compact(out, currency)}</span>}
@@ -79,9 +80,9 @@ export default function Treasury() {
                           const late = c.date < today;
                           const Icon = c.type === 'INCOME' ? ArrowDownLeft : ArrowUpRight;
                           return (
-                            <button key={c.id} type="button" className="sup-row plain-btn" style={{ width: '100%', textAlign: 'left' }} onClick={() => setOpen(c.id)}>
+                            <button key={c.id} type="button" className={`sup-row plain-btn ${finance.entry}`} style={{ width: '100%', textAlign: 'left' }} onClick={() => setOpen(c.id)}>
                               <span className="sup-ico" style={{ color: c.type === 'INCOME' ? 'var(--green)' : 'var(--berry)' }}><Icon size={16} /></span>
-                              <span style={{ flex: 1, minWidth: 0 }}>
+                              <span className={finance.copy}>
                                 <span style={{ display: 'block', fontWeight: 600, fontSize: 13.5 }}><span className="num">{c.number}</span> · {c.concept}</span>
                                 <span className="sub" style={{ fontSize: 12.5 }}><CompanyTag id={c.companyId} />{c.projectName} · <span className="num" style={{ color: late ? 'var(--berry)' : undefined }}>{fmt.date(c.date)}{late ? ` · ${t('overdue')}` : ''}</span></span>
                               </span>

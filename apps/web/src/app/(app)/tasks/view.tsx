@@ -16,7 +16,7 @@ import { TaskForm, TaskViews, ViewSwitch, taskKpis, type TaskView } from '@/comp
 export default function Tasks() {
   const t = useTranslations('tasks');
   const me = useMe();
-  const can = !!me && canWrite(me.user.role, 'tasks');
+  const can = !!me && canWrite(me.user, 'tasks');
   const { data, error, mutate } = useSWR<TaskRow[]>('/tasks');
   // Pages under (app) render only in the browser, after the session check, so localStorage is available.
   const [view, setView] = useState<TaskView>(() => (localStorage.getItem('lupa-tasks-view') as TaskView | null) ?? 'list');
@@ -41,7 +41,7 @@ export default function Tasks() {
           <Item>
             <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap', marginBottom: 14 }}>
               <ViewSwitch value={view} onChange={(v) => { setView(v); localStorage.setItem('lupa-tasks-view', v); }} />
-              <div style={{ width: 280 }}>
+              <div style={{ width: 'min(100%, 280px)', minWidth: 0 }}>
                 <Select value={project} onChange={(e) => setProject(e.target.value)} aria-label={t('allProjects')}>
                   <option value="">{t('allProjects')}</option>{projects.map(([id, name]) => <option key={id} value={id}>{name}</option>)}
                 </Select>
@@ -52,7 +52,7 @@ export default function Tasks() {
           </Item>
         </Stagger>
       )}
-      <TaskForm value={form} onClose={() => setForm(null)} onDone={() => mutate()} />
+      <TaskForm value={form} canEdit={can} onClose={() => setForm(null)} onDone={() => mutate()} />
     </>
   );
 }

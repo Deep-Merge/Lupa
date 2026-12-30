@@ -14,6 +14,18 @@ const pay = (id: string, instalmentId: string | null, amount: string, withholdin
 
 describe('instalment balance and state', () => {
   const e2 = ins('e2', '14000000', '2026-11-01', '2026-11-30');
+  it('reserves undated instalments without counting them as billed or overdue', () => {
+    const pending: Instalment = { ...e2, status: 'PLANNED', issueDate: null, dueDate: null };
+    expect(checkInstalment(pending, pgn, [], null, [])).toBeNull();
+    expect(checkInstalment({ ...pending, issueDate: cutoff }, pgn, [], null, [])).toBe('instalmentDatesRequired');
+    expect(checkInstalment({ ...pending, dueDate: cutoff }, pgn, [], null, [])).toBe('instalmentDatesRequired');
+    expect(checkInstalment({ ...pending, status: 'ISSUED' }, pgn, [], pending, [])).toBe('instalmentDatesRequired');
+    expect(checkInstalment({ ...pending, status: 'CANCELLED' }, pgn, [], pending, [])).toBeNull();
+    expect(checkInstalment({ ...pending, id: 'extra', amount: '47000000' }, pgn, [pending], null, [])).toBe('projectExceeded');
+    expect(instalmentState(pending, [], cutoff)).toBe('PLANNED');
+    expect(metrics({ projects: [pgn], instalments: [pending], payments: [], expenses: [] }, cutoff))
+      .toMatchObject({ billed: '0.00', receivable: '0.00', overdue: '0.00', received: '0.00' });
+  });
   it('withholding settles debt: 13.44M cash + 0.56M retención = paid', () => {
     const ps = [pay('a', 'e2', '13440000', '560000')];
     expect(credits(e2, ps, cutoff).toFixed(0)).toBe('14000000');

@@ -5,7 +5,9 @@ import useSWR from 'swr';
 import { useTranslations } from 'next-intl';
 import { ArrowUpRight } from 'lucide-react';
 import { effectiveProgress, type Currency, type Indicator } from '@lupa/core';
+import { useModuleVisibility } from '@/lib/modules';
 import { useFmt } from '@/lib/providers';
+import styles from './operations.module.css';
 import type { DeliverableRow, IndicatorKey, Indicators, ProjectDetail, TaskRow } from '@/lib/types';
 import { Badge, Drawer, IndicatorButton, IndicatorTrack, Kv } from './ui';
 
@@ -51,6 +53,7 @@ export function IndicatorDialog({ open, onClose, k, ind, projectId, projectName,
   const t = useTranslations('projects');
   const tts = useTranslations('enums.taskStatus');
   const tds = useTranslations('enums.deliverableStatus');
+  const { isVisible } = useModuleVisibility();
   const fmt = useFmt();
   const { data: tasks } = useSWR<TaskRow[]>(open && k === 'operational' ? `/tasks?projectId=${projectId}` : null);
   const { data: dels } = useSWR<DeliverableRow[]>(open && k === 'contractual' ? `/projects/${projectId}/deliverables` : null);
@@ -67,11 +70,11 @@ export function IndicatorDialog({ open, onClose, k, ind, projectId, projectName,
       .map((x) => ({ key: x.id, a: <span className="num">{x.reference}</span>, b: <span className="num" style={{ color: 'var(--muted)' }}>{fmt.date(x.date)}</span>, c: <span className="num">{fmt.money(x.amount, currency)}</span> }));
   return (
     <Drawer open={open && !!k} onClose={onClose} width={640} title={k ? t(`ind.${k}`) : ''} sub={projectName}
-      footer={k ? <Link className="btn btn-ghost" href={`/projects/${projectId}?tab=${TAB[k]}`} onClick={onClose}><ArrowUpRight size={15} />{t('indGo')}</Link> : undefined}>
+      footer={k && isVisible('projects') ? <Link className="btn btn-ghost" href={`/projects/${projectId}?tab=${TAB[k]}`} onClick={onClose}><ArrowUpRight size={15} />{t('indGo')}</Link> : undefined}>
       {k && ind && (
         <div style={{ display: 'grid', gap: 20 }}>
           <div style={{ display: 'flex', alignItems: 'baseline', gap: 14, flexWrap: 'wrap' }}>
-            <span className="serif num" style={{ fontSize: 40, lineHeight: 1, color: ind.over ? 'var(--berry)' : undefined }}>{ind.value === null ? '—' : `${ind.value}%`}</span>
+            <span className="serif num" style={{ fontSize: 40, lineHeight: 1.15, color: ind.over ? 'var(--berry)' : undefined }}>{ind.value === null ? '—' : `${ind.value}%`}</span>
             {ind.value === null && <span className="sub">{t(`indEmpty.${k}`)}</span>}
             {ind.over && <Badge value="berry" label={t('over')} />}
           </div>
@@ -84,8 +87,8 @@ export function IndicatorDialog({ open, onClose, k, ind, projectId, projectName,
           <div>
             <div className="card-t" style={{ marginBottom: 6 }}>{t('indRows')}</div>
             {rows.length === 0 ? <p className="sub">—</p> : rows.map((r) => (
-              <div key={r.key} style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '9px 0', borderBottom: '1px solid var(--line)', opacity: r.dim ? 0.55 : 1 }}>
-                <span style={{ flex: 1, minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{r.a}</span>
+              <div key={r.key} className={styles.indicatorRow} style={{ opacity: r.dim ? 0.55 : 1 }}>
+                <span className={styles.indicatorTitle}>{r.a}</span>
                 {r.b}
                 <span style={{ minWidth: 90, textAlign: 'right' }}>{r.c}</span>
               </div>

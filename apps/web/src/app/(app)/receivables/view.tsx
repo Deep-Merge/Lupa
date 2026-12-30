@@ -8,11 +8,13 @@ import { AGING_BUCKETS, canWrite } from '@lupa/core';
 import { qs, withCompany } from '@/lib/api';
 import { useFmt, usePrefs } from '@/lib/providers';
 import type { CommitmentRow, CommitmentStatus, ReceivablesData } from '@/lib/types';
+import { useModuleVisibility } from '@/lib/modules';
 import { useMe } from '@/components/shell';
 import { AgingBars } from '@/components/charts';
 import { BillDialog, BillForm, CommitmentForm, type BillFormValue } from '@/components/bill-detail';
 import { Badge, BillBadge, Counter, DataTable, ErrorState, Item, LoadingCards, PageHeader, Segmented, Stagger, StateBadge } from '@/components/ui';
 import { CompanyTag } from '@/components/company';
+import finance from '@/components/finance.module.css';
 
 const COMMIT_TONE: Record<CommitmentStatus, string> = { PENDING: 'amber', KEPT: 'teal', BROKEN: 'berry', CANCELLED: 'plain' };
 
@@ -26,8 +28,8 @@ export default function Receivables() {
   const fmt = useFmt();
   const p = usePrefs();
   const me = useMe();
-  const role = me?.user.role;
-  const can = (a: Parameters<typeof canWrite>[1]) => !!role && canWrite(role, a);
+  const { isVisible } = useModuleVisibility();
+  const can = (a: 'payments' | 'billing' | 'receivables') => !!me && isVisible(a) && canWrite(me.user, a);
   const { data, error, mutate } = useSWR<ReceivablesData>(`/receivables${qs({ currency: p.currency, cutoff: p.cutoff, clientId: p.clientId })}`);
   const { data: coms, mutate: mutateComs } = useSWR<CommitmentRow[]>(`/commitments${qs({ cutoff: p.cutoff })}`);
   const [overdueOnly, setOverdueOnly] = useState(false);
@@ -71,7 +73,7 @@ export default function Receivables() {
             </div>
           </Item>
           <Item>
-            <DataTable csv={false} rows={rows} onRow={(r) => r.billId && setOpen(r.billId)} empty={t('noRows')} search={(r) => `${r.projectName} ${r.clientName} ${r.name} ${r.billNumber ?? ''} ${r.filingNumber ?? ''}`} initialSort={{ key: 'late', dir: -1 }}
+            <DataTable csv={false} rows={rows} onRow={isVisible('billing') ? (row) => row.billId && setOpen(row.billId) : undefined} empty={t('noRows')} search={(r) => `${r.projectName} ${r.clientName} ${r.name} ${r.billNumber ?? ''} ${r.filingNumber ?? ''}`} initialSort={{ key: 'late', dir: -1 }}
               toolbar={<label className="switch-row"><input type="checkbox" checked={overdueOnly} onChange={(e) => setOverdueOnly(e.target.checked)} />{t('overdueOnly')}</label>}
               cols={[
                 { key: 'proj', label: tc('project'), sort: (r) => r.projectName, render: (r) => <div><div style={{ fontWeight: 600 }}>{r.projectName}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}><CompanyTag id={r.companyId} />{r.clientName} · {r.name}</div></div> },
@@ -89,13 +91,13 @@ export default function Receivables() {
               <section className="card card-pad" style={{ height: '100%' }}>
                 <div className="card-t" style={{ marginBottom: 10 }}>{t('toBillTitle')}</div>
                 {data.toBill.length === 0 ? <p className="hint" style={{ margin: 0 }}>{tc('empty')}</p> : data.toBill.map((i) => (
-                  <div key={i.id} className="sup-row">
-                    <span style={{ flex: 1, minWidth: 0 }}>
+                  <div key={i.id} className={`sup-row ${finance.entry}`}>
+                    <span className={finance.copy}>
                       <span style={{ display: 'block', fontWeight: 600, fontSize: 13.5 }}>{i.projectName}</span>
-                      <span className="sub" style={{ fontSize: 12.5 }}>{i.name} · {fmt.date(i.issueDate)}</span>
+                      <span className="sub" style={{ fontSize: 12.5 }}>{i.name} · {i.issueDate ? fmt.date(i.issueDate) : tc('pendingDate')}</span>
                     </span>
                     <span className="num" style={{ fontWeight: 600 }}>{fmt.compact(i.amount, c)}</span>
-                    {i.draftBillId ? (
+                    {!isVisible('billing') ? null : i.draftBillId ? (
                       <button className="btn btn-quiet btn-sm" onClick={() => setOpen(i.draftBillId!)}><FileText size={13} />{t('draftExists', { n: i.draftNumber ?? '' })}</button>
                     ) : can('billing') && (
                       <button className="btn btn-ghost btn-sm" onClick={() => setForm({ mode: 'new', instalment: i, project: { code: i.projectCode ?? '', companyId: i.companyId }, currency: c })}><FilePlus2 size={13} />{t('createBill')}</button>
@@ -111,8 +113,8 @@ export default function Receivables() {
                   <Segmented<'OPEN' | 'ALL'> size="sm" value={cFilter} onChange={setCFilter} options={[{ value: 'OPEN', label: tcs('PENDING') }, { value: 'ALL', label: tc('all') }]} />
                 </div>
                 {!coms ? <LoadingCards n={1} h={60} /> : myComs.length === 0 ? <p className="hint" style={{ margin: 0 }}>{t('noCommitments')}</p> : myComs.map((x) => (
-                  <button key={x.id} type="button" className="sup-row plain-btn" style={{ width: '100%', textAlign: 'left' }} disabled={!can('receivables') || x.status === 'KEPT' || x.status === 'CANCELLED'} onClick={() => setEditC(x)}>
-                    <span style={{ flex: 1, minWidth: 0 }}>
+                  <button key={x.id} type="button" className={`sup-row plain-btn ${finance.entry}`} style={{ width: '100%', textAlign: 'left' }} disabled={!can('receivables') || x.status === 'KEPT' || x.status === 'CANCELLED'} onClick={() => setEditC(x)}>
+                    <span className={finance.copy}>
                       <span style={{ display: 'block', fontWeight: 600, fontSize: 13.5 }}><span className="num">{x.billNumber}</span> · {x.clientName}</span>
                       <span className="sub num" style={{ fontSize: 12.5 }}>{fmt.money(x.amount, c)} · {t('promisedDate')} {fmt.date(x.promisedDate)}{x.ownerName ? ` · ${x.ownerName}` : ''}</span>
                     </span>

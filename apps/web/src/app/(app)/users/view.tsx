@@ -4,7 +4,7 @@ import { useState } from 'react';
 import useSWR from 'swr';
 import { useTranslations } from 'next-intl';
 import { Lock, MailPlus, ShieldCheck, UserPlus } from 'lucide-react';
-import { ROLES, ROLE_PROFILES, type Role } from '@lupa/core';
+import { ROLES, canWrite, type Role } from '@lupa/core';
 import { api } from '@/lib/api';
 import { useForm } from '@/lib/form';
 import { useErrorText, useToast } from '@/lib/providers';
@@ -13,6 +13,7 @@ import { useMe } from '@/components/shell';
 import { useCompanies } from '@/components/company';
 import { Badge, DataTable, Drawer, ErrorState, Field, FormError, LoadingCards, PageHeader } from '@/components/ui';
 import { Select } from '@/components/select';
+import { RoleProfiles } from './role-profiles';
 
 type Row = User & { status: 'INVITED' | 'ACTIVE' | 'SUSPENDED' };
 
@@ -27,6 +28,7 @@ export default function Users() {
   const { data: companies = [] } = useCompanies();
   const { data, error, mutate } = useSWR<Row[]>('/users');
   const [inviting, setInviting] = useState(false);
+  const canEdit = !!me && canWrite(me.user, 'users');
   const bound = me?.user.companyId ?? null;
   const patch = async (u: Row, body: Record<string, unknown>) => {
     try { await api(`/users/${u.id}`, { method: 'PATCH', body }); toast(tc('saved')); mutate(); } catch (e) { toast(errText(e), 'error'); mutate(); }
@@ -35,18 +37,18 @@ export default function Users() {
   // The group director account is protected: the last active, group-wide director cannot be demoted, scoped or suspended.
   const isProtected = (u: Row) => u.id === me?.user.id || (directors.length === 1 && directors[0].id === u.id);
   // A company-bound director cannot change group-wide accounts.
-  const locked = (u: Row) => !!bound && u.companyId !== bound;
+  const locked = (u: Row) => !canEdit || (!!bound && u.companyId !== bound);
   const companyName = (id: string | null) => (id ? companies.find((c) => c.id === id)?.shortName ?? '—' : t('group'));
   return (
     <>
-      <PageHeader title={t('title')} sub={t('subtitle')} actions={<button className="btn btn-primary" onClick={() => setInviting(true)}><UserPlus size={16} />{t('invite')}</button>} />
+      <PageHeader title={t('title')} sub={t('subtitle')} actions={canEdit && <button className="btn btn-primary" onClick={() => setInviting(true)}><UserPlus size={16} />{t('invite')}</button>} />
       {error ? <ErrorState onRetry={() => mutate()} /> : !data ? <LoadingCards n={3} /> : (
         <DataTable rows={data} search={(u) => `${u.name} ${u.email} ${tr(u.role)}`} initialSort={{ key: 'name', dir: 1 }} cols={[
           { key: 'name', label: tc('name'), sort: (u) => u.name, render: (u) => (
             <div style={{ display: 'flex', alignItems: 'center', gap: 12 }}>
               <span className="avatar">{u.name.split(' ').map((s) => s[0]).slice(0, 2).join('')}</span>
               <div style={{ minWidth: 0 }}>
-                <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', gap: 8 }}>
+                <div style={{ fontWeight: 600, display: 'flex', alignItems: 'center', flexWrap: 'wrap', gap: 8 }}>
                   {u.name}
                   {u.id === me?.user.id && <span className="badge plain">{t('you')}</span>}
                   {isProtected(u) && u.id !== me?.user.id && <span title={t('protected')} style={{ color: 'var(--teal)', display: 'inline-flex' }}><ShieldCheck size={14} /></span>}
@@ -76,46 +78,9 @@ export default function Users() {
             </span>) },
         ]} />
       )}
-      <RoleProfiles />
-      <InviteDrawer open={inviting} onClose={() => setInviting(false)} onDone={() => mutate()} />
+      <RoleProfiles editable={canEdit && me.user.role === 'DIRECTOR' && me.user.companyId === null} />
+      {canEdit && <InviteDrawer open={inviting} onClose={() => setInviting(false)} onDone={() => mutate()} />}
     </>
-  );
-}
-
-/** What each role sees and edits, from the same tables the server enforces. */
-function RoleProfiles() {
-  const t = useTranslations('users');
-  const tr = useTranslations('roles');
-  const th = useTranslations('users.roleHelp');
-  const tn = useTranslations('nav');
-  return (
-    <section className="card" style={{ marginTop: 22, padding: 0 }}>
-      <div style={{ padding: '16px 20px', borderBottom: '1px solid var(--line)' }}>
-        <h2 style={{ margin: 0, fontSize: 15 }}>{t('profiles')}</h2>
-        <p className="sub" style={{ margin: '3px 0 0' }}>{t('profilesSub')}</p>
-      </div>
-      <div style={{ display: 'grid' }}>
-        {ROLE_PROFILES.map((p, i) => (
-          <div key={p.role} style={{ display: 'grid', gridTemplateColumns: 'minmax(180px, 240px) minmax(0, 1fr)', gap: 18, padding: '14px 20px', borderTop: i ? '1px solid var(--line)' : undefined }}>
-            <div>
-              <div style={{ fontWeight: 600 }}>{tr(p.role)}</div>
-              <div style={{ fontSize: 12.5, color: 'var(--muted)', marginTop: 2 }}>{th(p.role)}</div>
-              <span className="badge plain" style={{ marginTop: 8 }}>{t(`reach.${p.reach}`)}</span>
-            </div>
-            <div style={{ display: 'grid', gap: 8, alignContent: 'start' }}>
-              <div style={{ display: 'flex', gap: 10, alignItems: 'baseline' }}>
-                <span className="label" style={{ minWidth: 64 }}>{t('edits')}</span>
-                <span className="perm-list">{p.write.length ? p.write.map((a) => <span key={a} className="perm w">{tn(a)}</span>) : <span className="perm">{t('nothing')}</span>}</span>
-              </div>
-              <div style={{ display: 'flex', gap: 10, alignItems: 'baseline' }}>
-                <span className="label" style={{ minWidth: 64 }}>{t('sees')}</span>
-                <span className="perm-list">{p.view.filter((a) => !(p.write as readonly string[]).includes(a) && a !== 'notifications').map((a) => <span key={a} className="perm">{tn(a)}</span>)}</span>
-              </div>
-            </div>
-          </div>
-        ))}
-      </div>
-    </section>
   );
 }
 

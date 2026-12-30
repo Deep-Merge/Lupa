@@ -10,6 +10,8 @@ import {
 } from 'lucide-react';
 import { seesMoney, type Currency } from '@lupa/core';
 import { qs, withCompany } from '@/lib/api';
+import { ModuleLink } from '@/components/module-link';
+import { useModuleVisibility } from '@/lib/modules';
 import { useFmt, usePrefs } from '@/lib/providers';
 import type { ClientRow, DashKpi, DashboardData, IndicatorKey, KpiDetail } from '@/lib/types';
 import { useMe } from '@/components/shell';
@@ -29,7 +31,8 @@ export default function Dashboard() {
   const money = me ? seesMoney(me.user.role) : false;
   const [months, setMonths] = useState<'6' | '3'>('6');
   const { data, error, mutate } = useSWR<DashboardData>(`/dashboard${qs({ currency: p.currency, cutoff: p.cutoff, clientId: p.clientId, months })}`, { keepPreviousData: true });
-  const { data: clients } = useSWR<ClientRow[]>(money ? '/clients' : null);
+  const { isVisible } = useModuleVisibility();
+  const { data: clients } = useSWR<ClientRow[]>(money && isVisible('clients') ? '/clients' : null);
 
   const hour = Number(new Intl.DateTimeFormat('en-US', { hour: 'numeric', hour12: false, timeZone: 'America/Bogota' }).format(new Date()));
   const greet = hour < 12 ? 'greeting' : hour < 19 ? 'greetingAfternoon' : 'greetingEvening';
@@ -44,10 +47,10 @@ export default function Dashboard() {
         </div>
         {money && (
           <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap' }}>
-            <Select style={{ width: 240 }} aria-label={tc('client')} value={p.clientId} onChange={(e) => p.setClientId(e.target.value)}>
+            {isVisible('clients') && <Select style={{ width: 240 }} aria-label={tc('client')} value={p.clientId} onChange={(e) => p.setClientId(e.target.value)}>
               <option value="">{tc('allClients')}</option>
               {clients?.map((c) => <option key={c.id} value={c.id}>{c.name}</option>)}
-            </Select>
+            </Select>}
             <a className="btn btn-ghost" href={withCompany(`/api/export/dashboard${qs({ lang: p.locale, currency: p.currency, cutoff: p.cutoff })}`)}><Download size={16} />{tc('export')}</a>
           </div>
         )}
@@ -78,6 +81,8 @@ function MoneyDashboard({ data, months, setMonths }: { data: DashboardData; mont
   const tc = useTranslations('common');
   const fmt = useFmt();
   const router = useRouter();
+  const { isVisible } = useModuleVisibility();
+  const showProjects = isVisible('projects');
   const p = usePrefs();
   const m = data.metrics!;
   const k = data.kpis!;
@@ -133,7 +138,7 @@ function MoneyDashboard({ data, months, setMonths }: { data: DashboardData; mont
         <Item>
           <div className="card" style={{ height: '100%' }}>
             <div className="card-h"><div><div className="card-t">{t('composition')}</div><div className="card-s">{t('compositionHint')}</div></div></div>
-            <div style={{ padding: '16px 22px 22px', display: 'flex', gap: 22, alignItems: 'center', flexWrap: 'wrap' }}>
+            <div className="balance-chart" style={{ padding: '16px 22px 22px', display: 'flex', gap: 22, alignItems: 'center', flexWrap: 'wrap' }}>
               <Donut parts={[
                 { value: n(m.overdue), color: HERO.overdue, label: t('overdue') },
                 { value: n(m.current), color: HERO.current, label: t('current') },
@@ -160,7 +165,7 @@ function MoneyDashboard({ data, months, setMonths }: { data: DashboardData; mont
         <div className="card" style={{ overflow: 'hidden' }}>
           <div className="card-h" style={{ paddingBottom: 14 }}>
             <div className="card-t">{t('projects')}</div>
-            <Link href="/projects" className="link-teal" style={{ fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 4 }}>{tc('viewAll')}<ArrowUpRight size={14} /></Link>
+            {showProjects && <Link href="/projects" className="link-teal" style={{ fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 4 }}>{tc('viewAll')}<ArrowUpRight size={14} /></Link>}
           </div>
           <div className="tbl-wrap thin">
             <table className="tbl stack">
@@ -171,7 +176,7 @@ function MoneyDashboard({ data, months, setMonths }: { data: DashboardData; mont
               </tr></thead>
               <tbody>
                 {data.projects.slice(0, 8).map((pr) => (
-                  <tr key={pr.id} className="link" onClick={() => router.push(`/projects/${pr.id}`)}>
+                  <tr key={pr.id} className={showProjects ? 'link' : undefined} onClick={showProjects ? () => router.push(`/projects/${pr.id}`) : undefined}>
                     <td data-l=""><div style={{ fontWeight: 600 }}><CompanyTag id={pr.companyId} />{pr.name}</div><div style={{ fontSize: 13, color: 'var(--muted)' }}>{pr.clientName}</div></td>
                     <td data-l={tc('status')}><Badge value={PSTATUS_TONE[pr.status]} label={tps(pr.status)} /></td>
                     <td data-l={t('risk')}><RiskBadge risk={pr.risk} /></td>
@@ -197,20 +202,20 @@ function MoneyDashboard({ data, months, setMonths }: { data: DashboardData; mont
             <div className="card-h"><div className="card-t">{t('upcoming')}</div><CalendarClock size={18} color="var(--muted)" /></div>
             <div style={{ padding: '10px 22px 18px' }}>
               {data.upcoming.length === 0 ? <Empty text={t('noUpcoming')} /> : data.upcoming.map((u) => (
-                <Link key={u.id} href={u.billId ? `/billing?open=${u.billId}` : `/projects/${u.projectId}?tab=finance`} className="plain" style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 0', borderBottom: '1px solid var(--line)' }}>
+                <ModuleLink block className="plain upcoming-row" staticClassName="upcoming-row" key={u.id} href={u.billId ? `/billing?open=${u.billId}` : `/projects/${u.projectId}?tab=finance`} style={{ display: 'flex', alignItems: 'center', gap: 14, padding: '12px 0', borderBottom: '1px solid var(--line)' }}>
                   <div style={{ width: 46, flex: 'none', textAlign: 'center', borderRadius: 12, padding: '6px 0', background: u.state === 'OVERDUE' ? 'var(--berry-soft)' : 'var(--bg-2)', color: u.state === 'OVERDUE' ? 'var(--berry)' : 'var(--ink)' }}>
                     <div className="num" style={{ fontSize: 18, fontWeight: 700, lineHeight: 1.1 }}>{u.dueDate.slice(8, 10)}</div>
                     <div style={{ fontSize: 11, textTransform: 'uppercase', opacity: 0.75 }}>{fmt.month(u.dueDate.slice(0, 7))}</div>
                   </div>
                   <div style={{ flex: 1, minWidth: 0 }}>
-                    <div style={{ fontWeight: 600, fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{u.projectName}</div>
+                    <div className="upcoming-name">{u.projectName}</div>
                     <div style={{ fontSize: 13, color: 'var(--muted)' }}><span className="num">{u.billNumber ?? ''}</span>{u.billNumber ? ' · ' : ''}{u.name}</div>
                   </div>
                   <div style={{ textAlign: 'right' }}>
                     <div className="num" style={{ fontWeight: 600, fontSize: 14 }}>{fmt.compact(u.balance, c)}</div>
                     <StateBadge state={u.state} />
                   </div>
-                </Link>
+                </ModuleLink>
               ))}
             </div>
           </div>
@@ -226,11 +231,13 @@ function MoneyDashboard({ data, months, setMonths }: { data: DashboardData; mont
           <MiniKpi icon={Target} label={t('second.plannedMargin')} value={pct(data.second.plannedMargin)} href="/reports" />
           <MiniKpi icon={Bell} label={t('second.unread')} value={String(data.second.unread)} href="/notifications" hot={data.second.unread > 0} />
         </div>
-        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
-          <Link className="shortcut" href="/notifications"><Bell size={14} />{t('go.notifications')}</Link>
-          <Link className="shortcut" href="/tasks"><ListChecks size={14} />{t('go.tasks')}</Link>
-          <Link className="shortcut" href="/reports"><BarChart3 size={14} />{t('go.reports')}</Link>
-        </div>
+        {(isVisible('notifications') || isVisible('tasks') || isVisible('reports')) && (
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 12 }}>
+            {isVisible('notifications') && <Link className="shortcut" href="/notifications"><Bell size={14} />{t('go.notifications')}</Link>}
+            {isVisible('tasks') && <Link className="shortcut" href="/tasks"><ListChecks size={14} />{t('go.tasks')}</Link>}
+            {isVisible('reports') && <Link className="shortcut" href="/reports"><BarChart3 size={14} />{t('go.reports')}</Link>}
+          </div>
+        )}
       </Item>
 
       <KpiDialog kpi={open} onClose={() => setOpen(null)} />
@@ -241,13 +248,13 @@ function MoneyDashboard({ data, months, setMonths }: { data: DashboardData; mont
 
 function MiniKpi({ icon: Icon, label, value, href, hot }: { icon: typeof Wallet; label: string; value: string; href: string; hot?: boolean }) {
   return (
-    <Link href={href} className="card card-pad lift plain" style={{ display: 'flex', alignItems: 'center', gap: 14 }}>
+    <ModuleLink block href={href} className="card card-pad lift plain mini-kpi" staticClassName="card card-pad mini-kpi">
       <span className="kpi-ico" style={{ width: 36, height: 36 }}><Icon size={16} /></span>
       <span style={{ minWidth: 0 }}>
         <span className="kpi-k" style={{ display: 'block' }}>{label}</span>
         <span className="num" style={{ fontSize: 20, fontWeight: 700, color: hot ? 'var(--berry)' : undefined }}>{value}</span>
       </span>
-    </Link>
+    </ModuleLink>
   );
 }
 
@@ -258,6 +265,7 @@ function KpiDialog({ kpi, onClose }: { kpi: DashKpi | null; onClose(): void }) {
   const fmt = useFmt();
   const p = usePrefs();
   const router = useRouter();
+  const { canNavigate } = useModuleVisibility();
   const { data } = useSWR<KpiDetail>(kpi ? `/dashboard/detail/${kpi}${qs({ currency: p.currency, cutoff: p.cutoff, clientId: p.clientId })}` : null);
   const c = p.currency;
   const href: Record<DashKpi, string> = { receivable: '/receivables', toBill: '/billing?tab=PLANNED', received: '/payments', paid: '/costs', cash: '/treasury', cashMargin: '/reports' };
@@ -265,7 +273,10 @@ function KpiDialog({ kpi, onClose }: { kpi: DashKpi | null; onClose(): void }) {
   const total = !ready ? null : kpi === 'cashMargin' ? (data.total === null ? '—' : `${data.total}%`) : fmt.money(String(data.total), c);
   return (
     <Dialog open={!!kpi} onClose={onClose} title={kpi ? `${t('detailT')} · ${t(`kpi.${kpi}`)}` : ''}
-      footer={kpi ? <><button className="btn btn-ghost" onClick={onClose}>{tc('close')}</button><Link className="btn btn-primary" href={href[kpi]} onClick={onClose}>{t('goModule')}<ArrowUpRight size={15} /></Link></> : undefined}>
+      footer={kpi ? <>
+        <button className="btn btn-ghost" onClick={onClose}>{tc('close')}</button>
+        {canNavigate(href[kpi]) && <Link className="btn btn-primary" href={href[kpi]} onClick={onClose}>{t('goModule')}<ArrowUpRight size={15} /></Link>}
+      </> : undefined}>
       {kpi && (
         <div style={{ display: 'grid', gap: 14 }}>
           <div style={{ padding: '12px 14px', borderRadius: 10, background: 'var(--bg-2)', display: 'grid', gap: 4 }}>
@@ -275,21 +286,22 @@ function KpiDialog({ kpi, onClose }: { kpi: DashKpi | null; onClose(): void }) {
           </div>
           {!ready ? <div style={{ display: 'grid', gap: 8 }}><Skeleton h={22} /><Skeleton h={140} /></div> : (
             <>
-              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline' }}>
+              <div style={{ display: 'flex', justifyContent: 'space-between', alignItems: 'baseline', flexWrap: 'wrap', gap: '4px 12px' }}>
                 <span style={{ color: 'var(--muted)', fontSize: 13.5 }}>{t('asOf', { date: fmt.date(data.cutoff) })} · {c}</span>
                 <b className="num" style={{ fontSize: 22 }}>{total}</b>
               </div>
               {(kpi === 'cash' || kpi === 'cashMargin') && <p className="hint num" style={{ margin: 0 }}>{t('kpi.received')} {fmt.money(data.received, c)} − {t('kpi.paid')} {fmt.money(data.paid, c)}</p>}
               {data.rows.length === 0 ? <Empty text={tc('empty')} /> : (
                 <div className="tbl-wrap thin" style={{ maxHeight: 340, overflowY: 'auto' }}>
-                  <table className="tbl">
+                  <table className="tbl stack">
                     <thead><tr><th>{t('detailRow')}</th><th>{tc('date')}</th><th className="r">{kpi === 'cashMargin' ? t('kpi.cash') : tc('amount')}</th></tr></thead>
                     <tbody>
                       {data.rows.map((r) => (
-                        <tr key={r.id} className="link" onClick={() => { onClose(); router.push(r.href); }}>
-                          <td><div style={{ fontWeight: 600 }}><CompanyTag id={r.companyId} />{r.label}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{r.sub}</div></td>
-                          <td className="num">{r.date ? fmt.date(r.date) : '—'}</td>
-                          <td className="r num" style={{ fontWeight: 600, color: Number(r.amount) < 0 ? 'var(--berry)' : undefined }}>{fmt.money(r.amount, c)}</td>
+                        <tr key={r.id} className={canNavigate(r.href) ? 'link' : undefined}
+                          onClick={canNavigate(r.href) ? () => { onClose(); router.push(r.href); } : undefined}>
+                          <td data-l=""><div style={{ fontWeight: 600 }}><CompanyTag id={r.companyId} />{r.label}</div><div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{r.sub}</div></td>
+                          <td data-l={tc('date')} className="num">{r.date ? fmt.date(r.date) : '—'}</td>
+                          <td data-l={kpi === 'cashMargin' ? t('kpi.cash') : tc('amount')} className="r num" style={{ fontWeight: 600, color: Number(r.amount) < 0 ? 'var(--berry)' : undefined }}>{fmt.money(r.amount, c)}</td>
                         </tr>
                       ))}
                     </tbody>
@@ -345,11 +357,12 @@ function ByCompany({ data }: { data: DashboardData }) {
 
 function AlertsPanel({ data }: { data: DashboardData }) {
   const t = useTranslations('dashboard');
+  const { isVisible } = useModuleVisibility();
   return (
     <div className="card" style={{ height: '100%' }}>
       <div className="card-h">
         <div className="card-t" style={{ display: 'flex', alignItems: 'center', gap: 8 }}>{t('alerts')}{data.alertCount > 0 && <span className="badge berry plain num">{data.alertCount}</span>}</div>
-        <Link href="/notifications" className="link-teal" style={{ fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 4 }}>{t('seeAlerts')}<ArrowUpRight size={14} /></Link>
+        {isVisible('notifications') && <Link href="/notifications" className="link-teal" style={{ fontSize: 13.5, display: 'flex', alignItems: 'center', gap: 4 }}>{t('seeAlerts')}<ArrowUpRight size={14} /></Link>}
       </div>
       <div className="thin" style={{ padding: '10px 14px 14px', maxHeight: 360, overflowY: 'auto' }}>
         {data.alerts.length === 0 ? (
@@ -372,12 +385,12 @@ function CollaboratorDashboard({ data }: { data: DashboardData }) {
       <div style={{ display: 'grid', gap: 16, gridTemplateColumns: 'repeat(auto-fill, minmax(min(100%, 300px), 1fr))' }}>
         {data.projects.map((p) => (
           <Item key={p.id}>
-            <Link href={`/projects/${p.id}`} className="card card-pad lift plain" style={{ display: 'grid', gap: 14 }}>
+            <ModuleLink block href={`/projects/${p.id}`} className="card card-pad lift plain" staticClassName="card card-pad" style={{ display: 'grid', gap: 14 }}>
               <div style={{ display: 'flex', justifyContent: 'space-between', gap: 10 }}><span className="badge plain">{p.code}</span><RiskBadge risk={p.risk} /></div>
               <div><div className="serif" style={{ fontSize: 19, lineHeight: 1.25 }}>{p.name}</div><div className="sub" style={{ marginTop: 4 }}>{p.clientName}</div></div>
               <div style={{ display: 'flex', justifyContent: 'space-between', fontSize: 13, color: 'var(--muted)' }}><span>{t('progress')}</span><span className="num">{p.progress}%</span></div>
               <Progress value={p.progress} />
-            </Link>
+            </ModuleLink>
           </Item>
         ))}
       </div>

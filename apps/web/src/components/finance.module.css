@@ -1,0 +1,58 @@
+/* Keep a document or transaction description together before its actions. */
+.copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.fileName {
+  display: block;
+  font-size: 12px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+@media (max-width: 820px) {
+  .entry:global(.sup-row) {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    min-width: 0;
+    max-width: 100%;
+    padding: 10px;
+    overflow-wrap: anywhere;
+  }
+
+  .entry > .copy { flex-basis: 100%; }
+  .entry > :global(.sup-ico) {
+    display: grid;
+    place-items: center;
+    flex: 0 0 30px;
+    height: 30px;
+    border-radius: 8px;
+  }
+  .entry > :global(.sup-ico) + .copy { flex-basis: calc(100% - 38px); }
+  .entry > b { margin-inline-start: auto; }
+  .entry > .copy ~ :global(.btn) { min-height: 34px; }
+  .fileName { white-space: normal; overflow: visible; }
+  .deliverable:global(.badge) {
+    height: auto;
+    min-height: 22px;
+    padding-block: 5px;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    line-height: 1.4;
+  }
+  .deliverable > svg { flex: none; }
+}
+
+@media (max-width: 480px) {
+  .progress:global(.bflow) { grid-template-columns: minmax(0, 1fr); }
+  .progress > :global(.bflow-step) {
+    grid-template-columns: 28px minmax(0, 1fr);
+    align-items: center;
+  }
+  .progress > :global(.bflow-step) > span { white-space: normal; overflow: visible; }
+}

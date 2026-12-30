@@ -69,6 +69,18 @@ export class LedgerService {
   }
 }
 
+/** Dated instalments first, then unscheduled ones in natural name order. */
+export function byInstalmentDate(field: 'issueDate' | 'dueDate') {
+  type Row = Pick<typeof instalments.$inferSelect, 'name' | 'issueDate' | 'dueDate'>;
+  return (a: Row, b: Row) => {
+    const left = a[field], right = b[field];
+    if (!left && !right) return a.name.localeCompare(b.name, 'es', { numeric: true });
+    if (!left) return 1;
+    if (!right) return -1;
+    return left.localeCompare(right);
+  };
+}
+
 /** Instalment row plus its computed state, credits and balance at a cut-off date. */
 export function withState<T extends Ledger['instalments'][number]>(i: T, pays: Ledger['payments'], cutoff: Day) {
   return {
