@@ -29,3 +29,4 @@ Thumbs.db
 # Private project documents and scratch work (kept local only)
 _docs/
 _work/
+.draftstudio-workspace
